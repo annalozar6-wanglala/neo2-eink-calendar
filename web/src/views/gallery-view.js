@@ -201,8 +201,8 @@ export function renderGalleryView(container, ctx) {
   const artIdx = ((galleryOffset % playlist.length) + playlist.length) % playlist.length;
   const activeItem = playlist[artIdx];
 
-  // Default to 16-level oil-painting grayscale for crisp tonal brushwork on Carta 1300
-  const effectiveDither = ditherMode || activeItem.recommendedDither || 'grayscale16';
+  // Default AI artwork rendering to 16-level sumi-e grayscale (smoother & richer on Carta 1300)
+  const effectiveDither = ditherMode || 'grayscale16';
 
   const defaultQuote = getDailyQuote(todayDateStr);
   const qBaseIdx = Math.max(0, OFFLINE_QUOTES.findIndex((item) => item.text === defaultQuote.text));
@@ -222,8 +222,8 @@ export function renderGalleryView(container, ctx) {
       h('button', {
         type: 'button',
         className: 'gallery-mode-btn',
-        textContent: effectiveDither === 'atkinson' ? '版画' : '油画',
-        title: '切换 16阶油画灰阶 / 版画抖动',
+        textContent: effectiveDither === 'atkinson' ? '版画' : '水墨',
+        title: '切换 16阶水墨灰阶 / 版画抖动',
         onClick: () => onToggleDitherMode(effectiveDither)
       })
     );
@@ -241,7 +241,7 @@ export function renderGalleryView(container, ctx) {
   }
 
   const subLabel = activeItem.isAiEdition
-    ? (activeItem.styleLabel ? `AI ${activeItem.styleLabel}` : 'AI 油画')
+    ? (activeItem.styleLabel ? `AI ${activeItem.styleLabel}` : 'AI 今日画报')
     : (activeItem.credit || '离线版画');
 
   const moonInfo = getMoonPhaseInfo(lunar.lunarDay);

@@ -11,12 +11,11 @@ on:
         required: false
         default: ''
       style_override:
-        description: 'Visual style (default oil_painting; or auto / sumie / woodcut / pen_ink / swiss_poster)'
+        description: 'Visual style (auto mixes sumie / woodcut / pen_ink / swiss_poster)'
         required: false
         type: choice
-        default: 'oil_painting'
+        default: 'auto'
         options:
-          - oil_painting
           - auto
           - sumie
           - woodcut
@@ -97,7 +96,7 @@ jobs:
           CITY_LAT: ${{ vars.CITY_LAT || '30.5928' }}
           CITY_LON: ${{ vars.CITY_LON || '114.3055' }}
           TARGET_DATE: ${{ github.event.inputs.target_date || '' }}
-          STYLE_OVERRIDE: ${{ github.event.inputs.style_override || 'oil_painting' }}
+          STYLE_OVERRIDE: ${{ github.event.inputs.style_override || 'auto' }}
           ART_COUNT: ${{ github.event.inputs.art_count || '2' }}
           OUTPUT_DIR: ${{ github.workspace }}/edition-out
         run: |

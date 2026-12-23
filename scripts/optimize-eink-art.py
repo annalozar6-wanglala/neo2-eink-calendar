@@ -26,15 +26,14 @@ def optimize_eink_art(src_path: str, dst_path: str) -> None:
             centering=(0.5, 0.5),
         )
 
-        # Gentle tonal normalization + mild bright lift so oil brushstrokes stay luminous on reflective e-paper
-        leveled = ImageOps.autocontrast(fitted, cutoff=1)
-        lut = [min(255, int(round(((v / 255.0) ** (1.0 / 1.16)) * 255.0))) for v in range(256)]
-        lifted = leveled.point(lut)
+        # Clean near-white paper haze (>= 242) to spotless #FFFFFF while keeping smooth 16-level sumi-e ink tones
+        lut = [255 if v >= 242 else (0 if v <= 14 else v) for v in range(256)]
+        cleaned = fitted.point(lut)
 
         if dst_path.lower().endswith(".png"):
-            lifted.save(dst_path, format="PNG", optimize=True)
+            cleaned.save(dst_path, format="PNG", optimize=True)
         else:
-            lifted.save(dst_path, format="JPEG", quality=88, optimize=True)
+            cleaned.save(dst_path, format="JPEG", quality=88, optimize=True)
 
 
 if __name__ == "__main__":
