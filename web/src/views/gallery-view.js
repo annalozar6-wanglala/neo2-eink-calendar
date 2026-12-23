@@ -1,4 +1,4 @@
-import { getDayLunarInfo } from '../core/lunar.js';
+import { getDayLunarInfo, pad2 } from '../core/lunar.js';
 import { getDailyQuote, OFFLINE_QUOTES } from '../data/quotes-offline.js';
 import { getDailyGalleryItem, OFFLINE_GALLERY } from '../data/gallery-offline.js';
 
@@ -24,22 +24,46 @@ function h(tag, attrs = {}, children = []) {
   return node;
 }
 
+function createSvgPrimitive(spec) {
+  const node = document.createElementNS(SVG_NS, spec.tag);
+  const attrs = spec.attrs || {};
+  const keys = Object.keys(attrs);
+  for (let j = 0; j < keys.length; j += 1) {
+    node.setAttribute(keys[j], String(attrs[keys[j]]));
+  }
+  if (spec.text !== undefined) {
+    node.textContent = String(spec.text);
+  }
+  return node;
+}
+
 function buildArtSvg(art) {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', art.viewBox);
-  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', art.title);
 
-  for (let i = 0; i < art.shapes.length; i += 1) {
-    const shape = art.shapes[i];
-    const node = document.createElementNS(SVG_NS, shape.tag);
-    const attrs = shape.attrs || {};
-    const keys = Object.keys(attrs);
-    for (let j = 0; j < keys.length; j += 1) {
-      node.setAttribute(keys[j], String(attrs[keys[j]]));
+  if (Array.isArray(art.patterns) && art.patterns.length > 0) {
+    const defs = document.createElementNS(SVG_NS, 'defs');
+    for (let i = 0; i < art.patterns.length; i += 1) {
+      const p = art.patterns[i];
+      const pat = document.createElementNS(SVG_NS, 'pattern');
+      pat.setAttribute('id', p.id);
+      pat.setAttribute('width', String(p.width));
+      pat.setAttribute('height', String(p.height));
+      pat.setAttribute('patternUnits', 'userSpaceOnUse');
+      const pShapes = p.shapes || [];
+      for (let j = 0; j < pShapes.length; j += 1) {
+        pat.appendChild(createSvgPrimitive(pShapes[j]));
+      }
+      defs.appendChild(pat);
     }
-    svg.appendChild(node);
+    svg.appendChild(defs);
+  }
+
+  for (let i = 0; i < art.shapes.length; i += 1) {
+    svg.appendChild(createSvgPrimitive(art.shapes[i]));
   }
   return svg;
 }
@@ -64,9 +88,13 @@ export function renderGalleryView(container, ctx) {
   artStage.appendChild(buildArtSvg(art));
 
   const frame = h('div', { className: 'gallery-frame' }, [
-    artStage,
+    h('div', { className: 'gallery-art-mat' }, [artStage]),
     h('div', { className: 'gallery-caption-bar' }, [
-      h('span', { className: 'gallery-art-title', textContent: `${art.title} · ${art.subtitle}` }),
+      h('div', { className: 'gallery-art-meta' }, [
+        h('span', { className: 'gallery-art-index tabular-nums', textContent: `${pad2(artIdx + 1)}/${pad2(OFFLINE_GALLERY.length)}` }),
+        h('span', { className: 'gallery-art-title', textContent: art.title }),
+        h('span', { className: 'gallery-art-sub', textContent: art.subtitle })
+      ]),
       h('div', { className: 'gallery-switch-group' }, [
         h('button', {
           type: 'button',

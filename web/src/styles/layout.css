@@ -1,5 +1,6 @@
 /* ==========================================================================
-   Core Shell Layout: Portrait (1072x1448) + Dedicated Landscape 2-Column (1448x1072)
+   Core Shell Layout: Portrait (536x724) + Dedicated Landscape 2-Column (724x536)
+   Carta 1300 Grayscale Hierarchy + Weekend/Rest Emphasis
    Chrome 74+ compatible (no flex gap, no :has(), no dvh).
    ========================================================================== */
 
@@ -14,7 +15,6 @@
   position: relative;
 }
 
-/* Persistent warning banner (shown only if localStorage probe fails) */
 .storage-banner {
   background: var(--ink-black);
   color: var(--ink-paper);
@@ -32,17 +32,29 @@
   display: none;
 }
 
-/* Top Bar: 48px */
+/* Editorial Print Masthead Top Bar: 46px */
 .topbar {
   height: var(--topbar-height);
   min-height: var(--topbar-height);
-  padding: 0 8px 0 14px;
-  border-bottom: var(--border-heavy);
+  padding: 0 6px 0 14px;
+  border-bottom: 2px solid var(--ink-black);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-shrink: 0;
   background: var(--ink-paper);
+  position: relative;
+}
+
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 1px;
+  background: var(--ink-line);
+  pointer-events: none;
 }
 
 .topbar-left {
@@ -52,18 +64,21 @@
 }
 
 .topbar-title {
-  font-size: 18px;
+  font-family: var(--font-serif);
+  font-size: 19px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
 .topbar-week {
+  font-family: var(--font-display);
   font-size: 15px;
   font-weight: 600;
   color: var(--ink-muted);
   margin-left: 8px;
   white-space: nowrap;
+  letter-spacing: 0.03em;
 }
 
 .topbar-nav-group {
@@ -73,13 +88,14 @@
 }
 
 .topbar-nav-btn {
-  min-width: 34px;
-  min-height: 34px;
-  height: 34px;
+  min-width: 32px;
+  min-height: 30px;
+  height: 30px;
   padding: 0 7px;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
-  border: 1.5px solid var(--ink-black);
+  border: 1px solid var(--ink-dark);
+  background: var(--ink-wash);
   margin-right: 4px;
   display: inline-flex;
   align-items: center;
@@ -93,6 +109,7 @@
 }
 
 .status-pill {
+  font-family: var(--font-display);
   font-size: 15px;
   font-weight: 600;
   color: var(--ink-dark);
@@ -103,34 +120,36 @@
 .status-pill-tag {
   display: inline-block;
   padding: 1px 6px;
-  border: 1.5px solid var(--ink-black);
+  border: 1px solid var(--ink-dark);
+  background: var(--ink-wash);
   font-size: 13px;
   font-weight: 700;
   margin-right: 6px;
 }
 
 .icon-action-btn {
-  width: 48px;
-  height: 46px;
-  min-width: 48px;
-  min-height: 46px;
+  width: 46px;
+  height: 44px;
+  min-width: 46px;
+  min-height: 44px;
   border: none;
-  border-left: 1px solid var(--ink-line);
+  border-left: 1px solid var(--ink-mid-tint);
   background: var(--ink-paper);
-  color: var(--ink-black);
+  color: var(--ink-dark);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
 }
 
-/* Main View Container */
+/* Main View Stage */
 .view-stage {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  padding-top: 2px;
 }
 
 /* Bottom Navigation Bar: 48px */
@@ -148,12 +167,13 @@
   height: 100%;
   min-height: var(--nav-height);
   border: none;
-  border-right: 1px solid var(--ink-line);
+  border-right: 1px solid var(--ink-mid-tint);
   background: var(--ink-paper);
   color: var(--ink-muted);
+  font-family: var(--font-serif);
   font-size: 17px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.12em;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -166,7 +186,7 @@
 
 .nav-tab.active {
   color: var(--ink-black);
-  font-weight: 800;
+  font-weight: 700;
   background: var(--ink-tint);
   border-top: 3px solid var(--ink-black);
 }
@@ -182,74 +202,99 @@
   height: 100%;
 }
 
-/* Band 2: Hero Clock & Editorial Date (~200px / 28%) */
+/* Band 2: Monumental Clock & Editorial Paper-Inset Date Card (~152px) */
 .cal-hero {
   display: flex;
   align-items: stretch;
-  border-bottom: var(--border-heavy);
-  padding: 12px 16px;
+  border-bottom: 1.5px solid var(--ink-black);
+  padding: 10px 14px;
   flex: 0 0 auto;
-  min-height: 172px;
+  min-height: 146px;
 }
 
 .cal-hero-left {
-  flex: 0 0 62%;
+  flex: 0 0 60%;
   display: flex;
   flex-direction: column;
   justify-content: center;
   padding-right: 12px;
-  border-right: var(--border-heavy);
 }
 
 .clock-display {
   display: inline-flex;
   align-items: baseline;
-  font-size: 92px;
-  font-weight: 800;
-  line-height: 0.94;
+  font-family: var(--font-display);
+  font-size: 90px;
+  font-weight: 600;
+  font-stretch: semi-condensed;
+  line-height: 0.9;
   letter-spacing: -0.02em;
   color: var(--ink-black);
 }
 
 .clock-digit {
   display: inline-block;
-  width: 0.62em;
+  width: 0.58em;
   text-align: center;
 }
 
 .clock-colon {
   display: inline-block;
-  width: 0.28em;
+  width: 0.24em;
   text-align: center;
   position: relative;
-  top: -0.06em;
+  top: -0.07em;
+  color: var(--ink-dark);
 }
 
 .hero-subline {
-  margin-top: 10px;
+  margin-top: 9px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
 }
 
 .hero-weekday {
-  font-size: 20px;
+  font-family: var(--font-serif);
+  font-size: 19px;
   font-weight: 700;
   color: var(--ink-black);
-  margin-right: 10px;
+  margin-right: 8px;
+}
+
+.hero-rest-chip {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-dark);
+  background: var(--ink-wash);
+  border: 1px solid var(--ink-dark);
+  padding: 1px 7px;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.hero-rest-chip.is-rest {
+  background: var(--ink-dark);
+  color: var(--ink-paper);
+  border-color: var(--ink-black);
 }
 
 .hero-countdown {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ink-dark);
-  padding: 1px 7px;
-  border: 1.5px solid var(--ink-black);
+  padding: 1px 6px;
+  border: 1px solid var(--ink-line);
+  white-space: nowrap;
 }
 
+/* Right Editorial Paper-Inset Date Card */
 .cal-hero-right {
-  flex: 1 1 38%;
-  padding-left: 14px;
+  flex: 1 1 40%;
+  padding: 8px 12px;
+  background: var(--ink-wash);
+  border: 1px solid var(--ink-line);
+  border-left: 2.5px solid var(--ink-black);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -260,56 +305,59 @@
   display: flex;
   align-items: baseline;
   width: 100%;
+  justify-content: space-between;
 }
 
 .hero-day-num {
-  font-size: 52px;
-  font-weight: 800;
-  line-height: 0.96;
-  letter-spacing: -0.03em;
-  margin-right: 6px;
+  font-family: var(--font-serif);
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 0.94;
+  letter-spacing: -0.02em;
+  color: var(--ink-black);
 }
 
 .hero-day-unit {
+  font-family: var(--font-serif);
   font-size: 16px;
   font-weight: 700;
   color: var(--ink-muted);
 }
 
 .hero-lunar {
-  margin-top: 6px;
+  margin-top: 4px;
   font-family: var(--font-serif);
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 700;
   color: var(--ink-black);
 }
 
 .hero-ganzhi {
-  margin-top: 2px;
-  font-size: 15px;
+  margin-top: 1px;
+  font-size: 14px;
   color: var(--ink-muted);
 }
 
 .hero-seal {
-  margin-top: 8px;
+  margin-top: 6px;
   display: inline-block;
-  background: var(--ink-black);
+  background: var(--ink-dark);
   color: var(--ink-paper);
   font-family: var(--font-serif);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   padding: 2px 8px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
 }
 
-/* Band 3: Fixed 6-Row Month Calendar Grid (~272px / 38%) */
+/* Band 3: Fixed 6-Row Month Calendar Grid with Distinct Weekend & Holiday Shading */
 .cal-month-panel {
   flex: 1 1 auto;
-  min-height: 248px;
+  min-height: 238px;
   display: flex;
   flex-direction: column;
-  border-bottom: var(--border-heavy);
-  padding: 4px 10px 6px;
+  border-bottom: 1.5px solid var(--ink-black);
+  padding: 4px 10px 4px;
   cursor: pointer;
 }
 
@@ -317,20 +365,28 @@
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   border-bottom: 1.5px solid var(--ink-black);
-  padding-bottom: 4px;
-  margin-bottom: 2px;
+  padding-bottom: 3px;
+  margin-bottom: 1px;
   flex-shrink: 0;
 }
 
 .cal-weekday-cell {
   text-align: center;
+  font-family: var(--font-serif);
   font-size: 15px;
   font-weight: 700;
-  color: var(--ink-black);
+  color: var(--ink-dark);
+  padding: 2px 0;
 }
 
+/* Weekend column headers: crisp inverted dark charcoal band */
 .cal-weekday-cell.weekend {
-  color: var(--ink-muted);
+  background: var(--ink-dark);
+  color: var(--ink-paper);
+}
+
+.cal-weekday-cell.weekend-start {
+  border-left: 1.5px solid var(--ink-black);
 }
 
 .cal-grid {
@@ -347,20 +403,50 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border-bottom: 1px solid var(--ink-tint);
+  border-bottom: 1px solid var(--ink-mid-tint);
   min-height: 36px;
   padding: 1px 0;
+  background: var(--ink-paper);
 }
 
 .cal-cell:nth-child(n+36) {
   border-bottom: none;
 }
 
+/* Weekend Band (Sat & Sun columns): soft E-Ink paper wash + dashed vertical boundary */
+.cal-cell.weekend-col {
+  background: var(--ink-wash);
+}
+
+.cal-cell.weekend-start {
+  border-left: 1.5px dashed var(--ink-line);
+}
+
+/* Statutory Rest Day (休): cohesive elevated grayscale card block + solid outline */
+.cal-cell.statutory-rest:not(.today) {
+  background: var(--ink-tint);
+  outline: 1px solid var(--ink-dark);
+  outline-offset: -2px;
+}
+
+/* Makeup Workday (班): overrides weekend wash back to stark white + dashed border */
+.cal-cell.makeup-work:not(.today) {
+  background: var(--ink-paper);
+  outline: 1.5px dashed var(--ink-black);
+  outline-offset: -2px;
+}
+
 .cal-cell-num {
+  font-family: var(--font-display);
   font-size: 21px;
-  font-weight: 700;
-  line-height: 1.05;
+  font-weight: 600;
+  line-height: 1.02;
   color: var(--ink-black);
+}
+
+.cal-cell.weekend-col:not(.outside):not(.makeup-work) .cal-cell-num {
+  color: var(--ink-black);
+  font-weight: 700;
 }
 
 .cal-cell-sub {
@@ -380,16 +466,12 @@
   font-weight: 400;
 }
 
-.cal-cell.weekend:not(.outside) .cal-cell-num {
-  color: var(--ink-dark);
-}
-
 .cal-cell.has-jieqi:not(.outside) .cal-cell-sub {
   color: var(--ink-black);
   font-weight: 700;
 }
 
-/* Today: highest priority — solid black inversion */
+/* Today: highest priority — solid pure black inversion */
 .cal-cell.today {
   background: var(--ink-black);
   color: var(--ink-paper);
@@ -398,31 +480,48 @@
 .cal-cell.today .cal-cell-num,
 .cal-cell.today .cal-cell-sub {
   color: var(--ink-paper);
+  font-weight: 700;
 }
 
-/* Holiday badges: tiny 12px high-contrast square stamp (Spec 2.1 exception) */
+/* Holiday badges: 休 = solid charcoal seal, 班 = sharp hollow bordered stamp */
 .cal-badge {
   position: absolute;
   top: 2px;
   right: 3px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   line-height: 1;
-  padding: 1px 2px;
-  border: 1.5px solid var(--ink-black);
-  background: var(--ink-paper);
-  color: var(--ink-black);
+  padding: 1px 3px;
+  border: 1px solid var(--ink-black);
+  background: var(--ink-dark);
+  color: var(--ink-paper);
 }
 
 .cal-badge.work {
-  background: var(--ink-black);
-  color: var(--ink-paper);
+  background: var(--ink-paper);
+  color: var(--ink-black);
+  border: 1.5px solid var(--ink-black);
 }
 
 .cal-cell.today .cal-badge {
   background: var(--ink-paper);
   color: var(--ink-black);
   border-color: var(--ink-paper);
+}
+
+/* Tiny subtle rest corner marker for ordinary Sat/Sun so rest days stand out clearly */
+.cal-weekend-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+}
+
+.cal-cell.today .cal-weekend-dot {
+  background: var(--ink-paper);
 }
 
 .cal-event-dot {
@@ -438,22 +537,26 @@
   background: var(--ink-paper);
 }
 
-/* Band 4: Compact Info Strip (~148px / 21%) */
+/* Band 4: Weather (Today + Yesterday & 5-Day Forecast) + Urgent Todos */
 .cal-info-strip {
   flex: 0 0 auto;
-  padding: 10px 16px;
+  padding: 8px 14px 8px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  min-height: 128px;
+}
+
+.weather-panel {
+  border: 1px solid var(--ink-line);
+  background: var(--ink-paper);
 }
 
 .weather-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--ink-line);
+  padding: 6px 10px;
+  background: var(--ink-wash);
 }
 
 .weather-main {
@@ -463,9 +566,9 @@
 }
 
 .weather-icon-wrap {
-  width: 30px;
-  height: 30px;
-  margin-right: 8px;
+  width: 26px;
+  height: 26px;
+  margin-right: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -473,20 +576,23 @@
 }
 
 .weather-city {
-  font-size: 17px;
+  font-family: var(--font-serif);
+  font-size: 16px;
   font-weight: 700;
-  margin-right: 8px;
+  margin-right: 7px;
   white-space: nowrap;
 }
 
 .weather-temp {
-  font-size: 24px;
-  font-weight: 800;
-  margin-right: 8px;
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 700;
+  margin-right: 7px;
+  line-height: 1;
 }
 
 .weather-desc {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--ink-dark);
 }
@@ -494,36 +600,108 @@
 .weather-meta {
   display: flex;
   align-items: center;
-  font-size: 15px;
+  font-family: var(--font-display);
+  font-size: 14px;
   font-weight: 600;
   color: var(--ink-dark);
   white-space: nowrap;
 }
 
 .weather-meta-item {
-  margin-left: 10px;
+  margin-left: 8px;
 }
 
-.weather-stale-tag {
+.weather-delta-tag {
   margin-left: 8px;
   font-size: 13px;
   font-weight: 700;
-  border: 1.5px solid var(--ink-black);
+  padding: 0 5px;
+  border: 1px solid var(--ink-dark);
+  background: var(--ink-paper);
+  color: var(--ink-dark);
+}
+
+.weather-stale-tag {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--ink-black);
   padding: 0 4px;
 }
 
+/* 5-Day Forecast Strip: Yesterday | Today | Tomorrow | +2 | +3 */
+.weather-forecast-strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  border-top: 1px solid var(--ink-line);
+  background: var(--ink-paper);
+}
+
+.forecast-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 2px;
+  border-right: 1px solid var(--ink-mid-tint);
+}
+
+.forecast-day:last-child {
+  border-right: none;
+}
+
+.forecast-day.is-past {
+  background: #F7F7F7;
+  color: var(--ink-muted);
+}
+
+.forecast-day.is-today {
+  background: var(--ink-tint);
+  border-top: 2px solid var(--ink-black);
+  color: var(--ink-black);
+}
+
+.forecast-day-label {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.forecast-day-mid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 2px 0;
+}
+
+.forecast-day-precip {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin-left: 3px;
+}
+
+.forecast-day-temps {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+/* Compact Urgent Todos below Weather */
 .brief-todos {
-  padding-top: 8px;
+  padding-top: 7px;
   cursor: pointer;
 }
 
 .brief-todo-row {
   display: flex;
   align-items: center;
-  font-size: 18px;
-  line-height: 1.4;
+  font-size: 16px;
+  line-height: 1.35;
   color: var(--ink-black);
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .brief-todo-row:last-child {
@@ -531,10 +709,10 @@
 }
 
 .brief-todo-bullet {
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--ink-black);
-  margin-right: 10px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--ink-black);
+  margin-right: 8px;
   flex-shrink: 0;
 }
 
@@ -550,16 +728,16 @@
 }
 
 .brief-todo-empty {
-  font-size: 16px;
+  font-size: 15px;
   color: var(--ink-muted);
 }
 
 .bottom-extra-line {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ink-tint);
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid var(--ink-mid-tint);
   font-family: var(--font-serif);
-  font-size: 15px;
+  font-size: 14px;
   color: var(--ink-dark);
   white-space: nowrap;
   overflow: hidden;
@@ -568,24 +746,23 @@
 
 /* ==========================================================================
    Dedicated Landscape 2-Column Layout (724 x 536 CSS px / 1448 x 1072 physical)
-   NEVER scaled portrait — distinct architectural 2-column Swiss grid.
    ========================================================================== */
 #app.layout-landscape .cal-view {
   flex-direction: row;
 }
 
 #app.layout-landscape .cal-left-col {
-  flex: 0 0 45%;
+  flex: 0 0 46%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   border-right: var(--border-heavy);
-  padding: 12px 16px;
+  padding: 10px 14px;
   min-width: 0;
 }
 
 #app.layout-landscape .cal-right-col {
-  flex: 1 1 55%;
+  flex: 1 1 54%;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -603,29 +780,26 @@
 
 #app.layout-landscape .cal-hero-right {
   order: 1;
-  padding-left: 0;
   flex: 0 0 auto;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1.5px solid var(--ink-black);
-  padding-bottom: 10px;
+  padding: 6px 10px;
 }
 
 #app.layout-landscape .cal-hero-left {
   order: 2;
-  border-right: none;
   padding-right: 0;
   flex: 1 1 auto;
   justify-content: center;
 }
 
 #app.layout-landscape .clock-display {
-  font-size: 86px; /* Landscape spec exception: 84-96px */
+  font-size: 84px;
 }
 
 #app.layout-landscape .hero-day-num {
-  font-size: 46px;
+  font-size: 44px;
 }
 
 #app.layout-landscape .cal-month-panel {
@@ -643,29 +817,58 @@
 }
 
 #app.layout-landscape .cal-info-strip {
-  padding: 8px 0 0;
+  padding: 6px 0 0;
   min-height: 0;
-  border-top: 1.5px solid var(--ink-black);
 }
 
 #app.layout-landscape .weather-bar {
-  border-bottom: none;
-  padding-bottom: 0;
+  padding: 5px 8px;
+}
+
+#app.layout-landscape .weather-city {
+  font-size: 15px;
+  margin-right: 5px;
+}
+
+#app.layout-landscape .weather-temp {
+  font-size: 21px;
+  margin-right: 5px;
+}
+
+#app.layout-landscape .weather-desc {
+  font-size: 14px;
+}
+
+#app.layout-landscape .weather-meta {
+  font-size: 13px;
+}
+
+#app.layout-landscape .weather-meta-item {
+  margin-left: 5px;
+}
+
+#app.layout-landscape .weather-delta-tag {
+  font-size: 12px;
+  padding: 0 3px;
+  margin-left: 5px;
+}
+
+#app.layout-landscape .forecast-day {
+  padding: 3px 1px;
 }
 
 #app.layout-landscape .landscape-agenda-bar {
-  padding: 6px 12px;
+  padding: 5px 12px;
   flex-shrink: 0;
 }
 
-/* Priority degradation on very small heights (Spec 2.1: hide decorative info before shrinking clock) */
 @media (max-height: 620px) {
   #app:not(.layout-landscape) .bottom-extra-line {
     display: none;
   }
   #app:not(.layout-landscape) .cal-hero {
-    padding: 8px 14px;
-    min-height: 148px;
+    padding: 8px 12px;
+    min-height: 136px;
   }
   #app:not(.layout-landscape) .clock-display {
     font-size: 88px;

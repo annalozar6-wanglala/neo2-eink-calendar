@@ -66,11 +66,15 @@ export function renderAgendaView(container, ctx) {
       return dStr >= startDate && dStr <= endDate;
     });
 
-    const card = h('div', { className: 'agenda-day-card' }, [
+    const restTag = hol.isStatutoryRest
+      ? ` [休·${hol.name}]`
+      : (hol.isMakeupWorkday ? ' [班·调休]' : (hol.isRestDay ? ' [周末休]' : ''));
+
+    const card = h('div', { className: `agenda-day-card${hol.isRestDay ? ' is-rest-day' : ''}` }, [
       h('div', { className: 'agenda-day-header' }, [
         h('span', { textContent: `${dayLabels[offset]} · ${m}月${d}日 ${lunar.weekdayCn}` }),
         h('span', {
-          textContent: `${lunar.lunarFullCn}${hol.badge ? ` [${hol.badge}]` : ''}`
+          textContent: `${lunar.lunarFullCn}${restTag}`
         })
       ])
     ]);

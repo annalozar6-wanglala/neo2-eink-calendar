@@ -22,26 +22,31 @@ export const WEATHER_REFRESH_MS = 60 * 60 * 1000; // 60 min
 export const WEATHER_STALE_MS = 3 * 60 * 60 * 1000; // 3 hours
 export const WEATHER_TIMEOUT_MS = 8000; // 8s
 
+const SHORT_WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
 export function buildWeatherCacheKey(loc) {
   const lat = Number(loc?.latitude ?? DEFAULT_LOCATION.latitude).toFixed(2);
   const lon = Number(loc?.longitude ?? DEFAULT_LOCATION.longitude).toFixed(2);
   const tz = String(loc?.timezone || DEFAULT_LOCATION.timezone);
-  return `${lat},${lon},${tz}`;
+  return `v2:${lat},${lon},${tz}`;
 }
 
 export function wmoCodeToInfo(code) {
   const n = Number(code);
   if (n === 0) return { label: '晴', iconKey: 'clear' };
-  if (n === 1 || n === 2) return { label: '少云', iconKey: 'partly-cloudy' };
+  if (n === 1 || n === 2) return { label: '多云', iconKey: 'partly-cloudy' };
   if (n === 3) return { label: '阴', iconKey: 'cloudy' };
   if (n === 45 || n === 48) return { label: '雾', iconKey: 'fog' };
-  if (n >= 51 && n <= 57) return { label: '毛毛雨', iconKey: 'drizzle' };
+  if (n >= 51 && n <= 57) return { label: '细雨', iconKey: 'drizzle' };
   if ((n >= 61 && n <= 67) || (n >= 80 && n <= 82)) return { label: '雨', iconKey: 'rain' };
   if ((n >= 71 && n <= 77) || n === 85 || n === 86) return { label: '雪', iconKey: 'snow' };
   if (n >= 95 && n <= 99) return { label: '雷雨', iconKey: 'storm' };
   return { label: '多云', iconKey: 'cloudy' };
 }
 
+/**
+ * Request yesterday (past_days=1) + today + next 3 days (forecast_days=4) = 5 days in 1 call.
+ */
 export function buildOpenMeteoUrl(location) {
   const lat = Number(location.latitude);
   const lon = Number(location.longitude);
@@ -49,22 +54,75 @@ export function buildOpenMeteoUrl(location) {
   return (
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&current=temperature_2m,weather_code` +
-    `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
-    `&timezone=${tz}&forecast_days=1`
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
+    `&timezone=${tz}&past_days=1&forecast_days=4`
   );
+}
+
+function getShortWeekdayForDateStr(dateStr) {
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return '';
+  const dow = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay();
+  return SHORT_WEEKDAYS[dow] || '';
 }
 
 export function parseOpenMeteoResponse(json, location, fetchedAtMs = Date.now()) {
   if (!json || typeof json !== 'object' || !json.current || !json.daily) {
     throw new Error('Invalid Open-Meteo response');
   }
+  const times = Array.isArray(json.daily.time) ? json.daily.time : [];
+  const currentTimeStr = String(json.current.time || '').slice(0, 10);
+  let todayIdx = times.indexOf(currentTimeStr);
+  if (todayIdx === -1) {
+    todayIdx = times.length >= 2 ? 1 : 0;
+  }
+
+  const days = [];
+  for (let i = 0; i < times.length; i += 1) {
+    const dDate = times[i];
+    const rel = i - todayIdx;
+    const code = Number(json.daily.weather_code?.[i] ?? json.current.weather_code ?? 0);
+    const dInfo = wmoCodeToInfo(code);
+    const dHigh = Math.round(Number(json.daily.temperature_2m_max?.[i]));
+    const dLow = Math.round(Number(json.daily.temperature_2m_min?.[i]));
+    const rawP = json.daily.precipitation_probability_max?.[i];
+    const dPrecip = Number.isFinite(Number(rawP)) ? Math.round(Number(rawP)) : 0;
+
+    let relLabel = getShortWeekdayForDateStr(dDate);
+    if (rel === -1) relLabel = '昨天';
+    else if (rel === 0) relLabel = '今天';
+    else if (rel === 1) relLabel = '明天';
+
+    days.push({
+      date: dDate,
+      relOffset: rel,
+      relLabel,
+      weekdayShort: getShortWeekdayForDateStr(dDate),
+      high: Number.isFinite(dHigh) ? dHigh : null,
+      low: Number.isFinite(dLow) ? dLow : null,
+      weatherCode: code,
+      label: dInfo.label,
+      iconKey: dInfo.iconKey,
+      precipProb: dPrecip,
+      isPast: rel < 0,
+      isToday: rel === 0
+    });
+  }
+
+  const todayEntry = days[todayIdx] || days[0] || {};
+  const yesterdayEntry = todayIdx > 0 ? days[todayIdx - 1] : null;
+
   const weatherCode = Number(json.current.weather_code);
   const info = wmoCodeToInfo(weatherCode);
   const temp = Math.round(Number(json.current.temperature_2m));
-  const high = Math.round(Number(json.daily.temperature_2m_max?.[0]));
-  const low = Math.round(Number(json.daily.temperature_2m_min?.[0]));
-  const rawPrecip = json.daily.precipitation_probability_max?.[0];
-  const precipProb = Number.isFinite(Number(rawPrecip)) ? Math.round(Number(rawPrecip)) : 0;
+  const high = Number.isFinite(todayEntry.high) ? todayEntry.high : Math.round(Number(json.daily.temperature_2m_max?.[0]));
+  const low = Number.isFinite(todayEntry.low) ? todayEntry.low : Math.round(Number(json.daily.temperature_2m_min?.[0]));
+  const precipProb = Number.isFinite(todayEntry.precipProb) ? todayEntry.precipProb : 0;
+
+  let highDeltaFromYesterday = null;
+  if (yesterdayEntry && Number.isFinite(yesterdayEntry.high) && Number.isFinite(high)) {
+    highDeltaFromYesterday = high - yesterdayEntry.high;
+  }
 
   return {
     cacheKey: buildWeatherCacheKey(location),
@@ -76,6 +134,8 @@ export function parseOpenMeteoResponse(json, location, fetchedAtMs = Date.now())
     label: info.label,
     iconKey: info.iconKey,
     precipProb,
+    highDeltaFromYesterday,
+    days: days.slice(Math.max(0, todayIdx - 1), Math.max(0, todayIdx - 1) + 5),
     fetchedAtMs,
     source: 'open-meteo',
     stale: false
@@ -141,6 +201,8 @@ export class WeatherService {
         label: '暂无天气',
         iconKey: 'unknown',
         precipProb: null,
+        highDeltaFromYesterday: null,
+        days: [],
         stale: false,
         fetchedAtMs: null
       };
@@ -148,6 +210,7 @@ export class WeatherService {
     const age = now - (this._current.fetchedAtMs || 0);
     return {
       ...this._current,
+      days: Array.isArray(this._current.days) ? this._current.days : [],
       available: true,
       city: this._location.city,
       stale: Boolean(this._current.stale) || age > WEATHER_STALE_MS
@@ -167,6 +230,10 @@ export class WeatherService {
       label: info.label,
       iconKey: info.iconKey,
       precipProb: Number.isFinite(Number(widget.precipProb)) ? Math.round(Number(widget.precipProb)) : 0,
+      highDeltaFromYesterday: Number.isFinite(Number(widget.highDeltaFromYesterday))
+        ? Math.round(Number(widget.highDeltaFromYesterday))
+        : null,
+      days: Array.isArray(widget.days) ? widget.days : [],
       fetchedAtMs: widget.updatedAt ? Date.parse(widget.updatedAt) || this._now() : this._now(),
       source: 'backend',
       stale: Boolean(widget.stale)
@@ -244,7 +311,7 @@ export class WeatherService {
   }
 
   _cacheStorageKey(cacheKey) {
-    return `neo2_weather_v1:${cacheKey}`;
+    return `neo2_weather_v2:${cacheKey}`;
   }
 
   _loadCached(cacheKey) {

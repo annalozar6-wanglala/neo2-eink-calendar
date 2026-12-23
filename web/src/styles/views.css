@@ -19,9 +19,10 @@
 }
 
 .section-heading-title {
+  font-family: var(--font-serif);
   font-size: 19px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
 }
 
 .section-heading-meta {
@@ -31,9 +32,15 @@
 
 /* ---------------- Agenda & Todo View ---------------- */
 .agenda-day-card {
-  border: 1.5px solid var(--ink-black);
+  border: 1px solid var(--ink-dark);
+  background: var(--ink-wash);
   padding: 8px 12px;
   margin-bottom: 8px;
+}
+
+.agenda-day-card.is-rest-day {
+  background: var(--ink-tint);
+  border-left: 3.5px solid var(--ink-black);
 }
 
 .agenda-day-header {
@@ -48,7 +55,7 @@
 .agenda-event-item {
   font-size: 17px;
   padding: 3px 0;
-  border-top: 1px solid var(--ink-tint);
+  border-top: 1px solid var(--ink-mid-tint);
 }
 
 .agenda-empty-hint {
@@ -57,7 +64,7 @@
 }
 
 .conflict-box {
-  border: 2.5px solid var(--ink-black);
+  border: 2px solid var(--ink-black);
   background: var(--ink-tint);
   padding: 10px 12px;
   margin-bottom: 12px;
@@ -108,7 +115,7 @@
   min-width: 84px;
   padding: 0 14px;
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   background: var(--ink-black);
   color: var(--ink-paper);
   border: 2px solid var(--ink-black);
@@ -125,7 +132,8 @@
   padding: 2px 10px;
   font-size: 15px;
   font-weight: 600;
-  border: 1.5px solid var(--ink-black);
+  border: 1px solid var(--ink-dark);
+  background: var(--ink-wash);
   margin-right: 6px;
   margin-bottom: 6px;
 }
@@ -140,12 +148,12 @@
   padding: 2px 12px;
   font-size: 15px;
   font-weight: 700;
-  border: 1.5px solid var(--ink-black);
+  border: 1.5px solid var(--ink-dark);
   margin-right: 6px;
 }
 
 .filter-btn.active {
-  background: var(--ink-black);
+  background: var(--ink-dark);
   color: var(--ink-paper);
 }
 
@@ -157,7 +165,7 @@
   min-height: 54px;
   display: flex;
   align-items: center;
-  border-bottom: 1px solid var(--ink-line);
+  border-bottom: 1px solid var(--ink-mid-tint);
   padding: 6px 2px;
 }
 
@@ -177,7 +185,7 @@
 .todo-checkbox-box {
   width: 24px;
   height: 24px;
-  border: 2.5px solid var(--ink-black);
+  border: 2px solid var(--ink-black);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -205,8 +213,9 @@
 .todo-sync-tag {
   font-size: 13px;
   font-weight: 700;
-  border: 1px solid var(--ink-black);
-  padding: 1px 5px;
+  border: 1px solid var(--ink-line);
+  background: var(--ink-wash);
+  padding: 1px 6px;
   margin-left: 8px;
   flex-shrink: 0;
 }
@@ -236,18 +245,21 @@
 }
 
 .focus-kicker {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
   color: var(--ink-muted);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .focus-status {
+  font-family: var(--font-serif);
   font-size: 20px;
-  font-weight: 800;
-  border: 2px solid var(--ink-black);
-  padding: 3px 14px;
+  font-weight: 700;
+  border: 1.5px solid var(--ink-black);
+  background: var(--ink-wash);
+  padding: 3px 16px;
   display: inline-block;
 }
 
@@ -258,17 +270,19 @@
 }
 
 .focus-remaining {
-  font-size: 96px;
-  font-weight: 800;
-  line-height: 1;
+  font-family: var(--font-display);
+  font-size: 104px;
+  font-weight: 600;
+  line-height: 0.95;
   letter-spacing: -0.02em;
 }
 
 .focus-unit {
+  font-family: var(--font-display);
   font-size: 24px;
-  font-weight: 700;
+  font-weight: 600;
   margin-left: 6px;
-  color: var(--ink-dark);
+  color: var(--ink-muted);
 }
 
 .focus-end-note {
@@ -287,8 +301,8 @@
 
 .focus-seg {
   height: 18px;
-  border: 2px solid var(--ink-black);
-  background: var(--ink-paper);
+  border: 1.5px solid var(--ink-black);
+  background: var(--ink-wash);
 }
 
 .focus-seg.filled {
@@ -310,6 +324,7 @@
   min-height: 48px;
   font-size: 17px;
   font-weight: 700;
+  background: var(--ink-wash);
   margin-right: 8px;
 }
 
@@ -318,7 +333,7 @@
 }
 
 .focus-preset-btn.active {
-  background: var(--ink-black);
+  background: var(--ink-dark);
   color: var(--ink-paper);
 }
 
@@ -330,7 +345,7 @@
   flex: 2 1 66%;
   min-height: 54px;
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 700;
   background: var(--ink-black);
   color: var(--ink-paper);
   border: 2px solid var(--ink-black);
@@ -345,75 +360,114 @@
   border: 2px solid var(--ink-black);
 }
 
-/* ---------------- Gallery (Editorial One-Way Calendar) View ---------------- */
+/* ---------------- Museum-Mat Gallery (单向历) View ---------------- */
 .gallery-view {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 14px 18px;
+  padding: 12px 16px;
 }
 
 .gallery-frame {
-  flex: 0 0 50%;
+  flex: 0 0 54%;
   min-height: 0;
-  border: 2.5px solid var(--ink-black);
+  border: 2px solid var(--ink-black);
+  background: var(--ink-wash);
   display: flex;
   flex-direction: column;
-  position: relative;
   overflow: hidden;
-  background: var(--ink-paper);
 }
 
-.gallery-art-stage {
+.gallery-art-mat {
   flex: 1 1 auto;
   min-height: 0;
+  padding: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
+}
+
+.gallery-art-stage {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--ink-dark);
+  background: var(--ink-paper);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
 .gallery-art-stage svg {
   width: 100%;
   height: 100%;
-  max-height: 100%;
   display: block;
 }
 
 .gallery-caption-bar {
   border-top: 1.5px solid var(--ink-black);
-  padding: 6px 10px;
+  background: var(--ink-paper);
+  padding: 5px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 15px;
 }
 
+.gallery-art-meta {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.gallery-art-index {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-right: 8px;
+}
+
 .gallery-art-title {
   font-family: var(--font-serif);
+  font-size: 16px;
   font-weight: 700;
+  color: var(--ink-black);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gallery-art-sub {
+  font-size: 13px;
+  color: var(--ink-muted);
+  margin-left: 8px;
+  white-space: nowrap;
 }
 
 .gallery-switch-group {
   display: flex;
+  flex-shrink: 0;
 }
 
 .gallery-switch-btn {
-  min-width: 44px;
-  min-height: 34px;
-  height: 34px;
-  font-size: 15px;
+  min-width: 40px;
+  min-height: 32px;
+  height: 32px;
+  font-size: 16px;
   font-weight: 700;
+  background: var(--ink-wash);
+  border: 1px solid var(--ink-dark);
   margin-left: 6px;
 }
 
 .gallery-editorial {
-  flex: 1 1 50%;
+  flex: 1 1 46%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding-top: 14px;
+  padding-top: 12px;
 }
 
 .gallery-date-row {
@@ -421,35 +475,39 @@
   align-items: baseline;
   justify-content: space-between;
   border-bottom: 1.5px solid var(--ink-black);
-  padding-bottom: 8px;
+  padding-bottom: 6px;
 }
 
 .gallery-day-giant {
-  font-size: 48px;
-  font-weight: 800;
-  line-height: 1;
+  font-family: var(--font-serif);
+  font-size: 46px;
+  font-weight: 700;
+  line-height: 0.96;
+  letter-spacing: -0.02em;
 }
 
 .gallery-date-meta {
   text-align: right;
   font-family: var(--font-serif);
-  font-size: 17px;
+  font-size: 16px;
+  color: var(--ink-dark);
 }
 
 .gallery-quote-block {
-  padding: 10px 0;
+  padding: 8px 0;
 }
 
 .gallery-quote-text {
   font-family: var(--font-serif);
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 700;
-  line-height: 1.45;
+  line-height: 1.48;
   color: var(--ink-black);
 }
 
 .gallery-quote-author {
-  margin-top: 6px;
+  margin-top: 5px;
+  font-family: var(--font-serif);
   font-size: 15px;
   color: var(--ink-muted);
   text-align: right;
@@ -457,7 +515,8 @@
 
 .gallery-huangli {
   border-top: 1px solid var(--ink-line);
-  padding-top: 8px;
+  background: var(--ink-wash);
+  padding: 7px 10px;
   font-size: 15px;
   display: flex;
   flex-direction: column;
@@ -469,18 +528,24 @@
   margin-bottom: 4px;
 }
 
+.huangli-row:last-child {
+  margin-bottom: 0;
+}
+
 .huangli-tag {
   display: inline-block;
   width: 24px;
   text-align: center;
-  font-weight: 800;
-  border: 1.5px solid var(--ink-black);
+  font-family: var(--font-serif);
+  font-weight: 700;
+  border: 1px solid var(--ink-black);
+  background: var(--ink-paper);
   margin-right: 8px;
   flex-shrink: 0;
 }
 
 .huangli-tag.ji {
-  background: var(--ink-black);
+  background: var(--ink-dark);
   color: var(--ink-paper);
 }
 
@@ -490,12 +555,12 @@
 }
 
 #app.layout-landscape .gallery-frame {
-  flex: 0 0 48%;
+  flex: 0 0 52%;
   margin-right: 16px;
 }
 
 #app.layout-landscape .gallery-editorial {
-  flex: 1 1 52%;
+  flex: 1 1 48%;
   padding-top: 0;
 }
 
@@ -527,8 +592,9 @@
 }
 
 .modal-title {
+  font-family: var(--font-serif);
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .modal-close-btn {
@@ -536,7 +602,7 @@
   min-height: 40px;
   height: 40px;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
   background: var(--ink-black);
   color: var(--ink-paper);
 }
@@ -548,14 +614,15 @@
 }
 
 .settings-group {
-  border-bottom: 1.5px solid var(--ink-black);
+  border-bottom: 1.5px solid var(--ink-dark);
   padding-bottom: 14px;
   margin-bottom: 14px;
 }
 
 .settings-group-title {
+  font-family: var(--font-serif);
   font-size: 17px;
-  font-weight: 800;
+  font-weight: 700;
   margin-bottom: 8px;
 }
 
@@ -576,6 +643,7 @@
   padding: 0 12px;
   font-size: 16px;
   font-weight: 700;
+  background: var(--ink-wash);
   margin-right: 6px;
   margin-bottom: 6px;
 }
@@ -596,7 +664,7 @@
   min-height: 44px;
   padding: 0 10px;
   font-size: 16px;
-  border: 1.5px solid var(--ink-black);
+  border: 1.5px solid var(--ink-dark);
   margin-right: 6px;
 }
 
@@ -605,6 +673,7 @@
   padding: 0 14px;
   font-size: 16px;
   font-weight: 700;
+  background: var(--ink-wash);
   margin-right: 8px;
   margin-bottom: 6px;
 }
@@ -620,7 +689,7 @@
   padding: 8px;
   font-family: var(--font-mono);
   font-size: 13px;
-  border: 1.5px solid var(--ink-black);
+  border: 1.5px solid var(--ink-dark);
   margin: 8px 0;
 }
 

@@ -1,4 +1,4 @@
-import { getDayLunarInfo, getMonthMatrix, WEEKDAY_HEADERS } from '../core/lunar.js';
+import { formatDateStr, getDayLunarInfo, getMonthMatrix, WEEKDAY_HEADERS } from '../core/lunar.js';
 import { getDailyQuote } from '../data/quotes-offline.js';
 import { createWeatherIconSvg } from '../components/weather-icons.js';
 
@@ -22,6 +22,38 @@ function h(tag, attrs = {}, children = []) {
   return node;
 }
 
+function addDaysYmd(dateStr, offset) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + offset));
+  return formatDateStr(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+
+/**
+ * Compute an unmistakable weekend / rest day status chip for today.
+ * Respects official makeup workdays (e.g., if Saturday is a makeup workday, counts to the actual next rest day).
+ */
+function computeRestChipInfo(todayDateStr, holidayEngine) {
+  const todayInfo = holidayEngine.getDateInfo(todayDateStr);
+  if (todayInfo.isStatutoryRest) {
+    return { text: `今日休 · ${todayInfo.name}`, isRest: true };
+  }
+  if (todayInfo.isMakeupWorkday) {
+    return { text: '今日调休补班', isRest: false };
+  }
+  if (todayInfo.isRestDay) {
+    return { text: '今日周末 · 休息', isRest: true };
+  }
+  for (let i = 1; i <= 14; i += 1) {
+    const nextDate = addDaysYmd(todayDateStr, i);
+    const info = holidayEngine.getDateInfo(nextDate);
+    if (info.isRestDay) {
+      const label = info.isStatutoryRest ? `距${info.name}` : '距周末';
+      return { text: `${label} ${i}天`, isRest: false };
+    }
+  }
+  return { text: '', isRest: false };
+}
+
 function buildClockNode(clockParts) {
   return h('div', { className: 'clock-display tabular-nums', 'aria-label': `当前时间 ${clockParts.hhmm}` }, [
     h('span', { className: 'clock-digit', 'data-slot': 'h1', textContent: clockParts.h1 }),
@@ -32,9 +64,9 @@ function buildClockNode(clockParts) {
   ]);
 }
 
-function buildWeatherBar(weather) {
+function buildWeatherPanel(weather) {
   const iconWrap = h('span', { className: 'weather-icon-wrap' });
-  iconWrap.appendChild(createWeatherIconSvg(weather.iconKey || 'unknown', 28));
+  iconWrap.appendChild(createWeatherIconSvg(weather.iconKey || 'unknown', 24));
 
   const mainChildren = [
     iconWrap,
@@ -51,22 +83,60 @@ function buildWeatherBar(weather) {
     metaChildren.push(
       h('span', { className: 'weather-meta-item tabular-nums', textContent: `${weather.low}°/${weather.high}°` })
     );
+    if (Number.isFinite(weather.highDeltaFromYesterday)) {
+      const d = weather.highDeltaFromYesterday;
+      const deltaText = d > 0 ? `较昨+${d}°` : (d < 0 ? `较昨${d}°` : '较昨持平');
+      metaChildren.push(h('span', { className: 'weather-delta-tag tabular-nums', textContent: deltaText }));
+    }
     metaChildren.push(
-      h('span', { className: 'weather-meta-item tabular-nums', textContent: `降水 ${weather.precipProb}%` })
+      h('span', { className: 'weather-meta-item tabular-nums', textContent: `降水${weather.precipProb}%` })
     );
     if (weather.stale) {
-      metaChildren.push(h('span', { className: 'weather-stale-tag', textContent: '缓存过期' }));
+      metaChildren.push(h('span', { className: 'weather-stale-tag', textContent: '过期' }));
     }
   }
 
-  return h('div', { className: 'weather-bar' }, [
+  const bar = h('div', { className: 'weather-bar' }, [
     h('div', { className: 'weather-main' }, mainChildren),
     h('div', { className: 'weather-meta' }, metaChildren)
   ]);
+
+  const panelChildren = [bar];
+
+  // Yesterday + Today + Next 3 Days compact strip
+  if (weather.available && Array.isArray(weather.days) && weather.days.length > 0) {
+    const strip = h('div', { className: 'weather-forecast-strip', 'aria-label': '昨日与未来天气预报' });
+    weather.days.slice(0, 5).forEach((day) => {
+      const classes = ['forecast-day'];
+      if (day.isPast) classes.push('is-past');
+      if (day.isToday) classes.push('is-today');
+
+      const midChildren = [createWeatherIconSvg(day.iconKey || 'cloudy', 17)];
+      if (Number(day.precipProb) >= 20) {
+        midChildren.push(
+          h('span', { className: 'forecast-day-precip tabular-nums', textContent: `${day.precipProb}%` })
+        );
+      }
+
+      strip.appendChild(
+        h('div', { className: classes.join(' ') }, [
+          h('div', { className: 'forecast-day-label', textContent: day.relLabel || day.weekdayShort }),
+          h('div', { className: 'forecast-day-mid' }, midChildren),
+          h('div', {
+            className: 'forecast-day-temps tabular-nums',
+            textContent: `${day.low ?? '-'}°/${day.high ?? '-'}°`
+          })
+        ])
+      );
+    });
+    panelChildren.push(strip);
+  }
+
+  return h('div', { className: 'weather-panel' }, panelChildren);
 }
 
-function buildBriefTodos(todos, config, todayLunar, todayDateStr, onJumpAgenda) {
-  const activeTodos = todos.filter((t) => !t.done).slice(0, 2);
+function buildBriefTodos(todos, config, todayLunar, todayDateStr, maxItems, onJumpAgenda) {
+  const activeTodos = todos.filter((t) => !t.done).slice(0, maxItems);
   const wrap = h('div', { className: 'brief-todos', onClick: onJumpAgenda });
 
   if (activeTodos.length === 0) {
@@ -99,12 +169,10 @@ function buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventD
 
   const weekdaysRow = h('div', { className: 'cal-weekdays' });
   WEEKDAY_HEADERS.forEach((label, idx) => {
-    weekdaysRow.appendChild(
-      h('div', {
-        className: `cal-weekday-cell${idx >= 5 ? ' weekend' : ''}`,
-        textContent: label
-      })
-    );
+    const cls = ['cal-weekday-cell'];
+    if (idx >= 5) cls.push('weekend');
+    if (idx === 5) cls.push('weekend-start');
+    weekdaysRow.appendChild(h('div', { className: cls.join(' '), textContent: label }));
   });
   panel.appendChild(weekdaysRow);
 
@@ -113,12 +181,16 @@ function buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventD
 
   for (let i = 0; i < cells.length; i += 1) {
     const cell = cells[i];
+    const colIdx = i % 7; // 0=Mon .. 5=Sat, 6=Sun
     const hInfo = holidayEngine.getDateInfo(cell.dateStr);
     const isToday = cell.dateStr === todayDateStr;
 
     const classes = ['cal-cell'];
     if (!cell.inCurrentMonth) classes.push('outside');
-    if (cell.isWeekend) classes.push('weekend');
+    if (colIdx >= 5) classes.push('weekend-col');
+    if (colIdx === 5) classes.push('weekend-start');
+    if (hInfo.isStatutoryRest) classes.push('statutory-rest');
+    if (hInfo.isMakeupWorkday) classes.push('makeup-work');
     if (cell.lunar.jieQi) classes.push('has-jieqi');
     if (isToday) classes.push('today');
 
@@ -134,6 +206,9 @@ function buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventD
           textContent: hInfo.badge
         })
       );
+    } else if (colIdx >= 5 && cell.inCurrentMonth && !hInfo.isMakeupWorkday) {
+      // Subtle rest-day corner dot on ordinary weekend dates
+      children.push(h('span', { className: 'cal-weekend-dot', 'aria-hidden': 'true' }));
     }
 
     if (eventDateSet && eventDateSet.has(cell.dateStr)) {
@@ -168,8 +243,9 @@ export function renderCalendarView(container, ctx) {
   const todayHoliday = holidayEngine.getDateInfo(todayDateStr);
   const viewYearStatus = holidayEngine.getYearStatus(viewYear);
   const nextHoliday = holidayEngine.getNextStatutoryHoliday(todayDateStr);
+  const restChip = computeRestChipInfo(todayDateStr, holidayEngine);
 
-  // Single editorial black seal: today's jieQi or statutory holiday name, else next jieQi
+  // Single editorial ink seal: today's jieQi or statutory holiday name, else next jieQi
   let sealText = '';
   if (todayLunar.jieQi) {
     sealText = `节气 · ${todayLunar.jieQi}`;
@@ -181,14 +257,15 @@ export function renderCalendarView(container, ctx) {
     sealText = `${todayLunar.nextJieQi.name} · ${todayLunar.nextJieQi.daysAway}天后`;
   }
 
-  // Countdown / unpublished notice badge
+  // Secondary statutory holiday countdown / unpublished notice badge
   let countdownText = '';
   if (viewYearStatus.status === 'unpublished') {
-    countdownText = viewYearStatus.notice; // e.g. "2028年调休未收录"
-  } else if (nextHoliday) {
-    countdownText = nextHoliday.daysAway === 0
-      ? `今日 ${nextHoliday.name}`
-      : `距${nextHoliday.name} ${nextHoliday.daysAway}天`;
+    countdownText = viewYearStatus.notice;
+  } else if (nextHoliday && nextHoliday.daysAway > 0) {
+    const candidate = `距${nextHoliday.name} ${nextHoliday.daysAway}天`;
+    if (candidate !== restChip.text) {
+      countdownText = candidate;
+    }
   }
 
   const clockEl = buildClockNode(clockParts);
@@ -197,6 +274,9 @@ export function renderCalendarView(container, ctx) {
     clockEl,
     h('div', { className: 'hero-subline' }, [
       h('span', { className: 'hero-weekday', textContent: todayLunar.weekdayCn }),
+      restChip.text
+        ? h('span', { className: `hero-rest-chip${restChip.isRest ? ' is-rest' : ''}`, textContent: restChip.text })
+        : null,
       countdownText ? h('span', { className: 'hero-countdown', textContent: countdownText }) : null
     ])
   ]);
@@ -214,16 +294,17 @@ export function renderCalendarView(container, ctx) {
   ]);
 
   const monthPanel = buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventDateSet, onJumpAgenda);
-  const weatherBar = buildWeatherBar(weather);
-  const briefTodos = buildBriefTodos(todos, config, todayLunar, todayDateStr, onJumpAgenda);
+  const weatherPanel = buildWeatherPanel(weather);
+  const hasForecastStrip = weather.available && Array.isArray(weather.days) && weather.days.length > 0;
+  const maxBriefTodos = isLandscape ? 1 : (hasForecastStrip ? 1 : 2);
+  const briefTodos = buildBriefTodos(todos, config, todayLunar, todayDateStr, maxBriefTodos, onJumpAgenda);
 
   const root = h('div', { className: 'cal-view' });
 
   if (isLandscape) {
-    // Dedicated Landscape 2-column layout (Spec 2.4)
     const leftCol = h('div', { className: 'cal-left-col' }, [
       h('div', { className: 'cal-hero' }, [heroLeft, heroRight]),
-      h('div', { className: 'cal-info-strip' }, [weatherBar])
+      h('div', { className: 'cal-info-strip' }, [weatherPanel])
     ]);
     const rightCol = h('div', { className: 'cal-right-col' }, [
       monthPanel,
@@ -232,10 +313,9 @@ export function renderCalendarView(container, ctx) {
     root.appendChild(leftCol);
     root.appendChild(rightCol);
   } else {
-    // Default Portrait 3-band layout (Spec 2.3)
     root.appendChild(h('div', { className: 'cal-hero' }, [heroLeft, heroRight]));
     root.appendChild(monthPanel);
-    root.appendChild(h('div', { className: 'cal-info-strip' }, [weatherBar, briefTodos]));
+    root.appendChild(h('div', { className: 'cal-info-strip' }, [weatherPanel, briefTodos]));
   }
 
   container.appendChild(root);

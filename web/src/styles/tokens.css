@@ -1,27 +1,30 @@
 /* ==========================================================================
-   6-Level E-Ink Grayscale Tokens & 300 PPI Editorial Typography
+   Carta 1300 16-Level Grayscale Tokens & Editorial Typography System
    Strictly ZERO gradients, shadows, blur, transitions, or animations.
    ========================================================================== */
 :root {
-  /* 6-level grayscale palette (Spec 2.2) */
-  --ink-paper: #FFFFFF;
-  --ink-black: #000000;
-  --ink-dark: #222222;
-  --ink-muted: #555555;
-  --ink-line: #888888;
-  --ink-tint: #E5E5E5;
+  /* Calibrated Carta 1300 E-Ink Grayscale Spectrum (16-level friendly) */
+  --ink-paper: #FFFFFF;     /* Pure paper highlight */
+  --ink-wash: #F2F2F2;      /* Soft weekend column / subtle panel wash */
+  --ink-tint: #E5E5E5;      /* Statutory rest block / active tab / elevated tint */
+  --ink-mid-tint: #D0D0D0;  /* Fine structural dividers & progress track */
+  --ink-line: #888888;      /* Crisp internal hairlines */
+  --ink-muted: #555555;     /* Lunar captions, past weather, outside-month dates */
+  --ink-dark: #222222;      /* Charcoal secondary ink & dark badges */
+  --ink-black: #000000;     /* Deepest ink anchor: clock, today, primary rules */
 
-  /* Editorial font stacks (100% local system fonts, zero network fonts) */
-  --font-sans: "DIN Alternate", "Helvetica Neue", "Arial", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-  --font-serif: "Songti SC", "Noto Serif CJK SC", "STSong", "SimSun", Georgia, serif;
-  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  /* Elevated Editorial Typography Stacks (100% local, zero network font fetch) */
+  --font-display: "Bahnschrift", "DIN Alternate", "DIN Condensed", "SF Pro Display", "Segoe UI Variable Display", "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Segoe UI Variable Text", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei UI", "Helvetica Neue", sans-serif;
+  --font-serif: "Source Han Serif SC", "Noto Serif CJK SC", "STZhongsong", "Songti SC", "STSong", "FangSong", "Palatino Linotype", Georgia, serif;
+  --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 
   /* Physical ergonomics baseline (536 x 724 CSS px = 90.6 x 122.4 mm @ DPR 2) */
   --nav-height: 48px;
-  --topbar-height: 48px;
+  --topbar-height: 46px;
   --touch-min: 48px;
   --border-heavy: 2px solid var(--ink-black);
-  --border-med: 1.5px solid var(--ink-black);
+  --border-med: 1.5px solid var(--ink-dark);
   --border-thin: 1px solid var(--ink-line);
 }
 
@@ -31,7 +34,6 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
-  /* Explicitly ban E-Ink unfriendly visual effects */
   box-shadow: none !important;
   text-shadow: none !important;
   transition: none !important;
@@ -75,7 +77,6 @@ button:active {
   color: var(--ink-paper);
 }
 
-/* Tabular fixed-width clock slots (prevents horizontal jitter on fallback fonts) */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
