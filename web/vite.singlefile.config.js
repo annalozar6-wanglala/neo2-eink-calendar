@@ -32,7 +32,7 @@ function emitSelfContainedHtmlPlugin() {
         "default-src 'self'",
         `script-src 'sha256-${sha256}'`,
         "style-src 'unsafe-inline'",
-        "img-src 'self' data: blob:",
+        "img-src 'self' data: blob: https:",
         "connect-src 'self' https://api.open-meteo.com https:",
         "frame-src 'none'"
       ].join('; ');

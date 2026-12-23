@@ -6,6 +6,8 @@ import { ClockController, formatClockParts } from './core/clock.js';
 import { defaultHolidayEngine } from './core/holiday.js';
 import { isNonShanghaiTimezone } from './core/lunar.js';
 import { WeatherService } from './core/weather.js';
+import { NewsService } from './core/news.js';
+import { DailyGalleryService } from './core/gallery-feed.js';
 import { StorageManager } from './core/storage.js';
 import { TodoStore } from './core/todo-store.js';
 import { NeoBridgeAdapter } from './core/bridge.js';
@@ -19,7 +21,7 @@ import { renderGalleryView } from './views/gallery-view.js';
 
 const TABS = [
   { id: 'calendar', label: '日历' },
-  { id: 'agenda', label: '待办' },
+  { id: 'agenda', label: '资讯·待办' },
   { id: 'focus', label: '专注' },
   { id: 'gallery', label: '画报' }
 ];
@@ -88,6 +90,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     settingsOpen: false,
     todoFilter: 'all',
     galleryOffset: 0,
+    ditherMode: 'grayscale16',
     runtimeState: bridge.getRuntimeState().state || 'ACTIVE',
     events: []
   };
@@ -141,6 +144,26 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     }
   });
   weatherService.setLocation(config.location);
+
+  const newsService = new NewsService({
+    storage,
+    onUpdate: () => {
+      if (destroyed || typeof document === 'undefined' || !mountEl.isConnected) return;
+      if (state.activeTab === 'calendar' || state.activeTab === 'agenda') {
+        renderActiveView();
+      }
+    }
+  });
+
+  const galleryService = new DailyGalleryService({
+    storage,
+    onUpdate: () => {
+      if (destroyed || typeof document === 'undefined' || !mountEl.isConnected) return;
+      if (state.activeTab === 'gallery') {
+        renderActiveView();
+      }
+    }
+  });
 
   function computeIsLandscape() {
     if (config.layoutMode === 'landscape') return true;
@@ -269,6 +292,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
         viewMonth: state.viewMonth,
         isLandscape,
         weather: weatherService.getSnapshot(),
+        news: newsService.getSnapshot(),
         todos: todoStore.getVisibleTodos(),
         config,
         holidayEngine: defaultHolidayEngine,
@@ -282,6 +306,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
       renderAgendaView(viewStage, {
         todayDateStr,
         events: state.events,
+        news: newsService.getSnapshot(),
         todoStore,
         holidayEngine: defaultHolidayEngine,
         filterMode: state.todoFilter,
@@ -289,6 +314,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
           state.todoFilter = mode;
           renderActiveView();
         },
+        onRefreshNews: () => newsService.refresh({ force: true }),
         onMutate: () => renderActiveView()
       });
     } else if (state.activeTab === 'focus') {
@@ -301,8 +327,14 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
       renderGalleryView(viewStage, {
         todayDateStr,
         galleryOffset: state.galleryOffset,
+        ditherMode: state.ditherMode,
+        galleryFeed: galleryService.getSnapshot(),
         onShiftGallery: (delta) => {
           state.galleryOffset += delta;
+          renderActiveView();
+        },
+        onToggleDitherMode: () => {
+          state.ditherMode = state.ditherMode === 'atkinson' ? 'grayscale16' : 'atkinson';
           renderActiveView();
         }
       });
@@ -398,10 +430,12 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
       clock.handleVisibilityChange(true);
       focusState.evaluate('ACTIVE');
       weatherService.startPolling();
+      newsService.startPolling();
       if (state.activeTab === 'focus') renderActiveView();
     } else {
       clock.handleVisibilityChange(false);
       weatherService.stopPolling();
+      newsService.stopPolling();
     }
   });
 
@@ -426,6 +460,8 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
   renderAll();
   clock.start();
   weatherService.startPolling();
+  newsService.startPolling();
+  galleryService.refresh({ force: false, dateStr: todayDateStr });
 
   const instance = {
     destroy() {
@@ -433,6 +469,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
       clearInterval(autoRedrawTimer);
       clock.stop();
       weatherService.stopPolling();
+      newsService.stopPolling();
       redrawCtrl.dispose();
       bridge.dispose();
     }

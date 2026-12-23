@@ -1,4 +1,5 @@
 import { getDayLunarInfo, pad2 } from '../core/lunar.js';
+import { renderEinkCanvas } from '../core/eink-dither.js';
 import { getDailyQuote, OFFLINE_QUOTES } from '../data/quotes-offline.js';
 import { getDailyGalleryItem, OFFLINE_GALLERY } from '../data/gallery-offline.js';
 
@@ -68,16 +69,76 @@ function buildArtSvg(art) {
   return svg;
 }
 
+function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 420;
+  canvas.className = 'gallery-eink-canvas';
+  canvas.setAttribute('aria-label', item.title || '每日画报');
+
+  const loadingHint = h('div', { className: 'gallery-loading-hint', textContent: '正在进行墨水屏灰阶成像…' });
+  stage.appendChild(loadingHint);
+
+  const img = new Image();
+  if (item.crossOrigin) {
+    img.crossOrigin = 'anonymous';
+  }
+  img.onload = () => {
+    if (!stage.isConnected) return;
+    stage.textContent = '';
+    const ok = renderEinkCanvas(img, canvas, ditherMode);
+    if (ok) {
+      stage.appendChild(canvas);
+    } else {
+      const fallbackImg = document.createElement('img');
+      fallbackImg.src = item.imageUrl;
+      fallbackImg.alt = item.title || '每日画报';
+      fallbackImg.className = 'gallery-fallback-img';
+      stage.appendChild(fallbackImg);
+    }
+  };
+  img.onerror = () => {
+    if (!stage.isConnected) return;
+    stage.textContent = '';
+    stage.appendChild(buildArtSvg(fallbackArt));
+  };
+  img.src = item.imageUrl;
+}
+
 export function renderGalleryView(container, ctx) {
   container.textContent = '';
-  const { todayDateStr, galleryOffset = 0, onShiftGallery } = ctx;
+  const {
+    todayDateStr,
+    galleryOffset = 0,
+    ditherMode = 'grayscale16',
+    galleryFeed = { items: [] },
+    onShiftGallery,
+    onToggleDitherMode
+  } = ctx;
+
   const [y, m, d] = todayDateStr.split('-').map(Number);
   const lunar = getDayLunarInfo(y, m, d);
 
-  const defaultArt = getDailyGalleryItem(todayDateStr);
-  const baseIdx = Math.max(0, OFFLINE_GALLERY.findIndex((item) => item.id === defaultArt.id));
-  const artIdx = ((baseIdx + galleryOffset) % OFFLINE_GALLERY.length + OFFLINE_GALLERY.length) % OFFLINE_GALLERY.length;
-  const art = OFFLINE_GALLERY[artIdx];
+  const liveItems = Array.isArray(galleryFeed.items) ? galleryFeed.items : [];
+  const defaultLocal = getDailyGalleryItem(todayDateStr);
+
+  // Unified playlist: live real daily photography/art first (Bing 8-day + Wikimedia), then local offline prints
+  const playlist = [
+    ...liveItems.map((it) => ({ kind: 'live', ...it })),
+    ...OFFLINE_GALLERY.map((it) => ({ kind: 'local', ...it, credit: '离线版画' }))
+  ];
+
+  // Deterministic daily starting index: if live items exist, match today's date or index 0 (today's Bing!)
+  let baseIdx = 0;
+  if (liveItems.length > 0) {
+    const matchIdx = liveItems.findIndex((it) => it.date === todayDateStr);
+    baseIdx = matchIdx >= 0 ? matchIdx : 0;
+  } else {
+    baseIdx = Math.max(0, OFFLINE_GALLERY.findIndex((it) => it.id === defaultLocal.id));
+  }
+
+  const artIdx = ((baseIdx + galleryOffset) % playlist.length + playlist.length) % playlist.length;
+  const activeItem = playlist[artIdx];
 
   const defaultQuote = getDailyQuote(todayDateStr);
   const qBaseIdx = Math.max(0, OFFLINE_QUOTES.findIndex((item) => item.text === defaultQuote.text));
@@ -85,32 +146,50 @@ export function renderGalleryView(container, ctx) {
   const quote = OFFLINE_QUOTES[qIdx];
 
   const artStage = h('div', { className: 'gallery-art-stage' });
-  artStage.appendChild(buildArtSvg(art));
+  if (activeItem.kind === 'live') {
+    mountLiveArtwork(artStage, activeItem, ditherMode, defaultLocal);
+  } else {
+    artStage.appendChild(buildArtSvg(activeItem));
+  }
+
+  const controls = [];
+  if (activeItem.kind === 'live') {
+    controls.push(
+      h('button', {
+        type: 'button',
+        className: 'gallery-mode-btn',
+        textContent: ditherMode === 'atkinson' ? '版画抖动' : '16阶灰阶',
+        title: '切换 Carta 1300 16阶灰阶 / Atkinson 版画抖动算法',
+        onClick: onToggleDitherMode
+      })
+    );
+  }
+  controls.push(
+    h('button', {
+      type: 'button',
+      className: 'gallery-switch-btn',
+      textContent: '‹',
+      'aria-label': '上一幅画报',
+      onClick: () => onShiftGallery(-1)
+    }),
+    h('button', {
+      type: 'button',
+      className: 'gallery-switch-btn',
+      textContent: '›',
+      'aria-label': '下一幅画报',
+      onClick: () => onShiftGallery(1)
+    })
+  );
 
   const frame = h('div', { className: 'gallery-frame' }, [
     h('div', { className: 'gallery-art-mat' }, [artStage]),
     h('div', { className: 'gallery-caption-bar' }, [
       h('div', { className: 'gallery-art-meta' }, [
-        h('span', { className: 'gallery-art-index tabular-nums', textContent: `${pad2(artIdx + 1)}/${pad2(OFFLINE_GALLERY.length)}` }),
-        h('span', { className: 'gallery-art-title', textContent: art.title }),
-        h('span', { className: 'gallery-art-sub', textContent: art.subtitle })
+        h('span', { className: 'gallery-art-index tabular-nums', textContent: `${pad2(artIdx + 1)}/${pad2(playlist.length)}` }),
+        h('span', { className: 'gallery-art-title', textContent: activeItem.title }),
+        h('span', { className: 'gallery-art-sub', textContent: activeItem.credit || activeItem.subtitle || '' })
       ]),
-      h('div', { className: 'gallery-switch-group' }, [
-        h('button', {
-          type: 'button',
-          className: 'gallery-switch-btn',
-          textContent: '‹',
-          'aria-label': '上一幅画报',
-          onClick: () => onShiftGallery(-1)
-        }),
-        h('button', {
-          type: 'button',
-          className: 'gallery-switch-btn',
-          textContent: '›',
-          'aria-label': '下一幅画报',
-          onClick: () => onShiftGallery(1)
-        })
-      ])
+      h('div', { className: 'gallery-switch-group' }, controls)
     ])
   ]);
 

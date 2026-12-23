@@ -28,10 +28,15 @@ function addDaysYmd(dateStr, offset) {
   return formatDateStr(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
 }
 
-/**
- * Compute an unmistakable weekend / rest day status chip for today.
- * Respects official makeup workdays (e.g., if Saturday is a makeup workday, counts to the actual next rest day).
- */
+function getTimeOfDayCn(hour) {
+  if (hour < 6) return '凌晨';
+  if (hour < 9) return '清晨';
+  if (hour < 12) return '上午';
+  if (hour < 14) return '中午';
+  if (hour < 18) return '下午';
+  return '晚间';
+}
+
 function computeRestChipInfo(todayDateStr, holidayEngine) {
   const todayInfo = holidayEngine.getDateInfo(todayDateStr);
   if (todayInfo.isStatutoryRest) {
@@ -55,18 +60,40 @@ function computeRestChipInfo(todayDateStr, holidayEngine) {
 }
 
 function buildClockNode(clockParts) {
+  const colon = h('span', { className: 'clock-colon', 'aria-hidden': 'true' }, [
+    h('span', { className: 'clock-colon-dot' }),
+    h('span', { className: 'clock-colon-dot' })
+  ]);
   return h('div', { className: 'clock-display tabular-nums', 'aria-label': `当前时间 ${clockParts.hhmm}` }, [
     h('span', { className: 'clock-digit', 'data-slot': 'h1', textContent: clockParts.h1 }),
     h('span', { className: 'clock-digit', 'data-slot': 'h2', textContent: clockParts.h2 }),
-    h('span', { className: 'clock-colon', textContent: ':' }),
+    colon,
     h('span', { className: 'clock-digit', 'data-slot': 'm1', textContent: clockParts.m1 }),
     h('span', { className: 'clock-digit', 'data-slot': 'm2', textContent: clockParts.m2 })
   ]);
 }
 
+function buildRhythmBar(weekdayCn, restChip, countdownText, includeWeekday) {
+  const children = [];
+  if (includeWeekday) {
+    children.push(h('span', { className: 'hero-weekday', textContent: weekdayCn }));
+  }
+  if (restChip.text) {
+    if (children.length > 0) children.push(h('span', { className: 'hero-sep', textContent: '·' }));
+    children.push(
+      h('span', { className: `hero-rest-text${restChip.isRest ? ' is-rest' : ''}`, textContent: restChip.text })
+    );
+  }
+  if (countdownText) {
+    if (children.length > 0) children.push(h('span', { className: 'hero-sep', textContent: '·' }));
+    children.push(h('span', { className: 'hero-holiday-text', textContent: countdownText }));
+  }
+  return h('div', { className: 'hero-rhythm-bar' }, children);
+}
+
 function buildWeatherPanel(weather) {
   const iconWrap = h('span', { className: 'weather-icon-wrap' });
-  iconWrap.appendChild(createWeatherIconSvg(weather.iconKey || 'unknown', 24));
+  iconWrap.appendChild(createWeatherIconSvg(weather.iconKey || 'unknown', 22));
 
   const mainChildren = [
     iconWrap,
@@ -103,7 +130,6 @@ function buildWeatherPanel(weather) {
 
   const panelChildren = [bar];
 
-  // Yesterday + Today + Next 3 Days compact strip
   if (weather.available && Array.isArray(weather.days) && weather.days.length > 0) {
     const strip = h('div', { className: 'weather-forecast-strip', 'aria-label': '昨日与未来天气预报' });
     weather.days.slice(0, 5).forEach((day) => {
@@ -111,7 +137,7 @@ function buildWeatherPanel(weather) {
       if (day.isPast) classes.push('is-past');
       if (day.isToday) classes.push('is-today');
 
-      const midChildren = [createWeatherIconSvg(day.iconKey || 'cloudy', 17)];
+      const midChildren = [createWeatherIconSvg(day.iconKey || 'cloudy', 16)];
       if (Number(day.precipProb) >= 20) {
         midChildren.push(
           h('span', { className: 'forecast-day-precip tabular-nums', textContent: `${day.precipProb}%` })
@@ -135,12 +161,42 @@ function buildWeatherPanel(weather) {
   return h('div', { className: 'weather-panel' }, panelChildren);
 }
 
+function buildNewsBrief(newsSnapshot, maxCount, onJumpAgenda) {
+  const wrap = h('div', { className: 'news-brief', onClick: onJumpAgenda });
+  wrap.appendChild(
+    h('div', { className: 'news-brief-header' }, [
+      h('span', { className: 'news-brief-label' }, [
+        h('span', { className: 'news-badge-ai', textContent: 'AI 科技' }),
+        h('span', { textContent: '每日简报' })
+      ]),
+      h('span', { className: 'news-brief-more', textContent: '查看全部 ›' })
+    ])
+  );
+
+  const items = newsSnapshot && Array.isArray(newsSnapshot.items) ? newsSnapshot.items.slice(0, maxCount) : [];
+  if (items.length === 0) {
+    wrap.appendChild(
+      h('div', { className: 'news-brief-empty', textContent: '正在获取今日 AI 科技简报（离线时自动降级）…' })
+    );
+  } else {
+    items.forEach((item) => {
+      wrap.appendChild(
+        h('div', { className: 'news-brief-row' }, [
+          h('span', { className: 'news-src-tag', textContent: item.source || 'AI' }),
+          h('span', { className: 'news-brief-title', textContent: item.title })
+        ])
+      );
+    });
+  }
+  return wrap;
+}
+
 function buildBriefTodos(todos, config, todayLunar, todayDateStr, maxItems, onJumpAgenda) {
   const activeTodos = todos.filter((t) => !t.done).slice(0, maxItems);
   const wrap = h('div', { className: 'brief-todos', onClick: onJumpAgenda });
 
   if (activeTodos.length === 0) {
-    wrap.appendChild(h('div', { className: 'brief-todo-empty', textContent: '今日待办已清零 · 点击进入日程与待办' }));
+    wrap.appendChild(h('div', { className: 'brief-todo-empty', textContent: '今日待办已清零 · 点击管理' }));
   } else {
     activeTodos.forEach((todo) => {
       wrap.appendChild(
@@ -165,7 +221,7 @@ function buildBriefTodos(todos, config, todayLunar, todayDateStr, maxItems, onJu
 }
 
 function buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventDateSet, onJumpAgenda) {
-  const panel = h('div', { className: 'cal-month-panel', onClick: onJumpAgenda, title: '点击查看日程与待办' });
+  const panel = h('div', { className: 'cal-month-panel', onClick: onJumpAgenda, title: '点击查看资讯与待办' });
 
   const weekdaysRow = h('div', { className: 'cal-weekdays' });
   WEEKDAY_HEADERS.forEach((label, idx) => {
@@ -181,7 +237,7 @@ function buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventD
 
   for (let i = 0; i < cells.length; i += 1) {
     const cell = cells[i];
-    const colIdx = i % 7; // 0=Mon .. 5=Sat, 6=Sun
+    const colIdx = i % 7;
     const hInfo = holidayEngine.getDateInfo(cell.dateStr);
     const isToday = cell.dateStr === todayDateStr;
 
@@ -207,7 +263,6 @@ function buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventD
         })
       );
     } else if (colIdx >= 5 && cell.inCurrentMonth && !hInfo.isMakeupWorkday) {
-      // Subtle rest-day corner dot on ordinary weekend dates
       children.push(h('span', { className: 'cal-weekend-dot', 'aria-hidden': 'true' }));
     }
 
@@ -231,6 +286,7 @@ export function renderCalendarView(container, ctx) {
     viewMonth,
     isLandscape,
     weather,
+    news,
     todos,
     config,
     holidayEngine,
@@ -245,19 +301,17 @@ export function renderCalendarView(container, ctx) {
   const nextHoliday = holidayEngine.getNextStatutoryHoliday(todayDateStr);
   const restChip = computeRestChipInfo(todayDateStr, holidayEngine);
 
-  // Single editorial ink seal: today's jieQi or statutory holiday name, else next jieQi
   let sealText = '';
   if (todayLunar.jieQi) {
-    sealText = `节气 · ${todayLunar.jieQi}`;
+    sealText = todayLunar.jieQi;
   } else if (todayHoliday.isStatutoryRest && todayHoliday.name) {
     sealText = todayHoliday.name;
   } else if (todayLunar.festivals.length > 0) {
     sealText = todayLunar.festivals[0];
   } else if (todayLunar.nextJieQi) {
-    sealText = `${todayLunar.nextJieQi.name} · ${todayLunar.nextJieQi.daysAway}天后`;
+    sealText = `${todayLunar.nextJieQi.name}·${todayLunar.nextJieQi.daysAway}天`;
   }
 
-  // Secondary statutory holiday countdown / unpublished notice badge
   let countdownText = '';
   if (viewYearStatus.status === 'unpublished') {
     countdownText = viewYearStatus.notice;
@@ -268,62 +322,80 @@ export function renderCalendarView(container, ctx) {
     }
   }
 
-  const clockEl = buildClockNode(clockParts);
-
-  const heroLeft = h('div', { className: 'cal-hero-left' }, [
-    clockEl,
-    h('div', { className: 'hero-subline' }, [
-      h('span', { className: 'hero-weekday', textContent: todayLunar.weekdayCn }),
-      restChip.text
-        ? h('span', { className: `hero-rest-chip${restChip.isRest ? ' is-rest' : ''}`, textContent: restChip.text })
-        : null,
-      countdownText ? h('span', { className: 'hero-countdown', textContent: countdownText }) : null
-    ])
-  ]);
-
-  const heroRight = h('div', { className: 'cal-hero-right' }, [
-    h('div', { className: 'hero-day-row' }, [
-      h('span', { className: 'hero-day-num tabular-nums', textContent: String(td) }),
-      h('span', { className: 'hero-day-unit', textContent: `${tm}月` })
-    ]),
-    h('div', {}, [
-      h('div', { className: 'hero-lunar', textContent: todayLunar.lunarFullCn }),
-      h('div', { className: 'hero-ganzhi', textContent: `${todayLunar.gzYear}${todayLunar.zodiac}年 · ${todayLunar.gzDay}日` }),
-      sealText ? h('div', { className: 'hero-seal', textContent: sealText }) : null
-    ])
-  ]);
-
   const monthPanel = buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventDateSet, onJumpAgenda);
   const weatherPanel = buildWeatherPanel(weather);
-  const hasForecastStrip = weather.available && Array.isArray(weather.days) && weather.days.length > 0;
-  const maxBriefTodos = isLandscape ? 1 : (hasForecastStrip ? 1 : 2);
-  const briefTodos = buildBriefTodos(todos, config, todayLunar, todayDateStr, maxBriefTodos, onJumpAgenda);
-
   const root = h('div', { className: 'cal-view' });
 
   if (isLandscape) {
-    const leftCol = h('div', { className: 'cal-left-col' }, [
-      h('div', { className: 'cal-hero' }, [heroLeft, heroRight]),
-      h('div', { className: 'cal-info-strip' }, [weatherPanel])
+    // Dedicated Landscape Braun Desk Console
+    const lsDateHeader = h('div', { className: 'ls-date-header' }, [
+      h('span', { className: 'ls-date-solar', textContent: `${tm}月${td}日 · ${todayLunar.weekdayCn}` }),
+      h('span', { className: 'ls-date-lunar-wrap' }, [
+        h('span', { className: 'ls-date-lunar', textContent: todayLunar.lunarFullCn }),
+        sealText ? h('span', { className: 'hero-seal', textContent: sealText }) : null
+      ])
     ]);
+
+    const lsClockBlock = h('div', { className: 'ls-clock-block' }, [
+      buildClockNode(clockParts),
+      buildRhythmBar(todayLunar.weekdayCn, restChip, countdownText, false)
+    ]);
+
+    const leftCol = h('div', { className: 'cal-left-col' }, [
+      lsDateHeader,
+      lsClockBlock,
+      weatherPanel,
+      buildNewsBrief(news, 3, onJumpAgenda)
+    ]);
+
     const rightCol = h('div', { className: 'cal-right-col' }, [
       monthPanel,
-      h('div', { className: 'landscape-agenda-bar' }, [briefTodos])
+      h('div', { className: 'landscape-agenda-bar' }, [
+        buildBriefTodos(todos, config, todayLunar, todayDateStr, 2, onJumpAgenda)
+      ])
     ]);
+
     root.appendChild(leftCol);
     root.appendChild(rightCol);
   } else {
+    // Refined Portrait Open-Paper Editorial Header
+    const heroLeft = h('div', { className: 'cal-hero-left' }, [
+      h('div', { className: 'hero-eyebrow' }, [
+        h('span', { textContent: `${getTimeOfDayCn(clockParts.hour)} · ${weather.city || '武汉'}` }),
+        h('span', { className: 'tabular-nums', textContent: `第 ${clockParts.isoWeek} 周` })
+      ]),
+      buildClockNode(clockParts),
+      buildRhythmBar(todayLunar.weekdayCn, restChip, countdownText, true)
+    ]);
+
+    const heroRight = h('div', { className: 'cal-hero-right' }, [
+      h('div', { className: 'hero-date-top' }, [
+        h('span', { className: 'hero-day-num tabular-nums', textContent: String(td) }),
+        h('div', { className: 'hero-month-stack' }, [
+          h('span', { className: 'hero-day-unit', textContent: `${tm}月` }),
+          h('span', { className: 'hero-ganzhi', textContent: `${todayLunar.gzYear}${todayLunar.zodiac}年` })
+        ])
+      ]),
+      h('div', { className: 'hero-lunar-footer' }, [
+        h('span', { className: 'hero-lunar', textContent: todayLunar.lunarFullCn }),
+        sealText ? h('span', { className: 'hero-seal', textContent: sealText }) : null
+      ])
+    ]);
+
     root.appendChild(h('div', { className: 'cal-hero' }, [heroLeft, heroRight]));
     root.appendChild(monthPanel);
-    root.appendChild(h('div', { className: 'cal-info-strip' }, [weatherPanel, briefTodos]));
+    root.appendChild(
+      h('div', { className: 'cal-info-strip' }, [
+        weatherPanel,
+        buildNewsBrief(news, 3, onJumpAgenda),
+        buildBriefTodos(todos, config, todayLunar, todayDateStr, 1, onJumpAgenda)
+      ])
+    );
   }
 
   container.appendChild(root);
 }
 
-/**
- * In-place minimal DOM update for minute clock ticks (avoids full view rebuild).
- */
 export function updateClockDigitsInPlace(container, clockParts) {
   const slots = ['h1', 'h2', 'm1', 'm2'];
   let updated = false;

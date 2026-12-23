@@ -17,7 +17,23 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon'
+};
+
+const ALLOWED_IMAGE_HOSTS = new Set([
+  'www.bing.com',
+  'cn.bing.com',
+  'upload.wikimedia.org'
+]);
+
+const AI_KEYWORDS_RE = /(AI|大模型|LLM|GPT|Claude|Gemini|DeepSeek|OpenAI|Anthropic|英伟达|NVIDIA|算力|智能体|Agent|机器人|芯片|开源|模型|算法|科技|苹果|华为|谷歌|微软|特斯拉|量子|具身|多模态|推理|编程|Cursor|Copilot|Qwen|千问|豆包|Kimi|Manus)/i;
+
+const cache = {
+  news: { ts: 0, data: null },
+  gallery: { ts: 0, data: null }
 };
 
 function getLanIpv4Addresses() {
@@ -43,18 +59,289 @@ function resolveSafeFile(baseDir, relPath) {
   return full;
 }
 
+async function fetchWithTimeout(url, timeoutMs = 5500, headers = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'Mozilla/5.0 Neo2Calendar/2.0', ...headers }
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/g, "'")
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseRssItems(xmlText, sourceName, maxItems = 12) {
+  const items = [];
+  const itemRe = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+  let match;
+  while ((match = itemRe.exec(xmlText)) !== null && items.length < maxItems) {
+    const block = match[1];
+    const titleM = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const linkM = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
+    const dateM = block.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i);
+    const title = decodeXmlEntities(titleM ? titleM[1] : '');
+    const link = decodeXmlEntities(linkM ? linkM[1] : '');
+    const pubDate = dateM ? decodeXmlEntities(dateM[1]) : '';
+    if (title) {
+      items.push({ title, link, pubDate, source: sourceName });
+    }
+  }
+  return items;
+}
+
+function formatTimeShort(pubDate) {
+  if (!pubDate) return '今日';
+  const ms = Date.parse(pubDate);
+  if (!Number.isFinite(ms)) return '今日';
+  const d = new Date(ms);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+async function fetchAggregatedAiNews() {
+  const now = Date.now();
+  if (cache.news.data && (now - cache.news.ts) < 15 * 60 * 1000) {
+    return cache.news.data;
+  }
+
+  const results = await Promise.allSettled([
+    fetchWithTimeout('https://www.qbitai.com/feed', 5000).then((r) => (r.ok ? r.text() : '')),
+    fetchWithTimeout('https://www.ithome.com/rss/', 5000).then((r) => (r.ok ? r.text() : '')),
+    fetchWithTimeout('https://sspai.com/feed', 5000).then((r) => (r.ok ? r.text() : '')),
+    fetchWithTimeout('https://hn.algolia.com/api/v1/search_by_date?query=AI&tags=story&numericFilters=points%3E35&hitsPerPage=6', 5000)
+      .then((r) => (r.ok ? r.json() : null))
+  ]);
+
+  const combined = [];
+  const seen = new Set();
+
+  const pushUnique = (item, tag) => {
+    const clean = String(item.title || '').trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    combined.push({
+      id: `${item.source}-${combined.length}`,
+      title: clean,
+      source: item.source,
+      tag,
+      timeLabel: formatTimeShort(item.pubDate),
+      link: item.link || ''
+    });
+  };
+
+  // 1. QbitAI (量子位 — dedicated Chinese AI media)
+  if (results[0].status === 'fulfilled' && results[0].value) {
+    parseRssItems(results[0].value, '量子位', 6).forEach((it) => pushUnique(it, 'AI'));
+  }
+
+  // 2. IT之家 (filter AI/chip/tech first, fallback to top headlines)
+  if (results[1].status === 'fulfilled' && results[1].value) {
+    const itAll = parseRssItems(results[1].value, 'IT之家', 24);
+    const itAi = itAll.filter((it) => AI_KEYWORDS_RE.test(it.title)).slice(0, 6);
+    const chosen = itAi.length >= 3 ? itAi : itAll.slice(0, 5);
+    chosen.forEach((it) => pushUnique(it, AI_KEYWORDS_RE.test(it.title) ? 'AI' : '科技'));
+  }
+
+  // 3. 少数派 (SSPai)
+  if (results[2].status === 'fulfilled' && results[2].value) {
+    parseRssItems(results[2].value, '少数派', 4).forEach((it) => pushUnique(it, '效率'));
+  }
+
+  // 4. Hacker News AI/Tech
+  if (results[3].status === 'fulfilled' && results[3].value && Array.isArray(results[3].value.hits)) {
+    results[3].value.hits.slice(0, 4).forEach((hit) => {
+      if (hit && hit.title) {
+        pushUnique({
+          title: hit.title,
+          source: 'HN',
+          pubDate: hit.created_at,
+          link: hit.url || `https://news.ycombinator.com/item?id=${hit.objectID}`
+        }, '全球AI');
+      }
+    });
+  }
+
+  // Interleave Chinese AI sources nicely so top 3 on home screen are diverse & high-signal
+  const qbit = combined.filter((x) => x.source === '量子位');
+  const it = combined.filter((x) => x.source === 'IT之家');
+  const others = combined.filter((x) => x.source !== '量子位' && x.source !== 'IT之家');
+  const interleaved = [];
+  const maxLen = Math.max(qbit.length, it.length, others.length);
+  for (let i = 0; i < maxLen; i += 1) {
+    if (qbit[i]) interleaved.push(qbit[i]);
+    if (it[i]) interleaved.push(it[i]);
+    if (others[i]) interleaved.push(others[i]);
+  }
+
+  const payload = {
+    updatedAt: new Date().toISOString(),
+    items: interleaved.slice(0, 14)
+  };
+  if (payload.items.length > 0) {
+    cache.news = { ts: now, data: payload };
+  }
+  return payload;
+}
+
+async function fetchDailyGalleryList() {
+  const now = Date.now();
+  if (cache.gallery.data && (now - cache.gallery.ts) < 30 * 60 * 1000) {
+    return cache.gallery.data;
+  }
+
+  const items = [];
+  const today = new Date();
+  const y = today.getFullYear();
+  const m = String(today.getMonth() + 1).padStart(2, '0');
+  const d = String(today.getDate()).padStart(2, '0');
+
+  const [bingRes, wikiRes] = await Promise.allSettled([
+    fetchWithTimeout('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN', 5500)
+      .then((r) => (r.ok ? r.json() : null)),
+    fetchWithTimeout(`https://zh.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`, 5500)
+      .then((r) => (r.ok ? r.json() : null))
+  ]);
+
+  if (bingRes.status === 'fulfilled' && bingRes.value && Array.isArray(bingRes.value.images)) {
+    bingRes.value.images.forEach((img, idx) => {
+      if (!img || !img.url) return;
+      const fullUrl = img.url.startsWith('http') ? img.url : `https://www.bing.com${img.url}`;
+      const rawCopy = String(img.copyright || '');
+      const cleanDesc = rawCopy.replace(/\s*\(©[^)]*\)\s*$/, '').trim();
+      const dateRaw = String(img.enddate || img.startdate || '');
+      const fmtDate = dateRaw.length === 8
+        ? `${dateRaw.slice(0, 4)}-${dateRaw.slice(4, 6)}-${dateRaw.slice(6, 8)}`
+        : `${y}-${m}-${d}`;
+      items.push({
+        id: `bing-${dateRaw || idx}`,
+        date: fmtDate,
+        title: img.title || cleanDesc || 'Bing 每日精选',
+        subtitle: cleanDesc || 'Bing 每日高清摄影',
+        credit: 'Bing 每日一图',
+        imageUrl: `/api/preview/image?url=${encodeURIComponent(fullUrl)}`
+      });
+    });
+  }
+
+  if (wikiRes.status === 'fulfilled' && wikiRes.value && wikiRes.value.image) {
+    const wImg = wikiRes.value.image;
+    const rawUrl = wImg.thumbnail?.source || wImg.image?.source;
+    if (rawUrl) {
+      items.push({
+        id: `wiki-${y}${m}${d}`,
+        date: `${y}-${m}-${d}`,
+        title: wImg.description?.text
+          ? decodeXmlEntities(wImg.description.text).slice(0, 32)
+          : '维基共享资源 · 每日精选',
+        subtitle: wImg.description?.text ? decodeXmlEntities(wImg.description.text).slice(0, 60) : 'Wikimedia Commons POTD',
+        credit: 'Wikimedia 每日图片',
+        imageUrl: `/api/preview/image?url=${encodeURIComponent(rawUrl)}`
+      });
+    }
+  }
+
+  const payload = {
+    updatedAt: new Date().toISOString(),
+    items
+  };
+  if (items.length > 0) {
+    cache.gallery = { ts: now, data: payload };
+  }
+  return payload;
+}
+
 if (!fs.existsSync(path.join(distDir, 'index.html'))) {
   console.error('Error: web/dist/index.html not found. Run `npm --prefix web run build` first.');
   process.exit(1);
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url || '/', `http://localhost:${port}`);
   const pathname = decodeURIComponent(urlObj.pathname);
 
   if (pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ ok: true, service: 'neo2-eink-calendar-preview', distDir: 'web/dist' }));
+    return;
+  }
+
+  if (pathname === '/api/preview/news') {
+    try {
+      const payload = await fetchAggregatedAiNews();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=300' });
+      res.end(JSON.stringify(payload));
+    } catch (err) {
+      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ updatedAt: new Date().toISOString(), items: [], error: err.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/preview/gallery') {
+    try {
+      const payload = await fetchDailyGalleryList();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=600' });
+      res.end(JSON.stringify(payload));
+    } catch (err) {
+      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ updatedAt: new Date().toISOString(), items: [], error: err.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/preview/image') {
+    const targetRaw = urlObj.searchParams.get('url') || '';
+    try {
+      const targetUrl = new URL(targetRaw);
+      if (targetUrl.protocol !== 'https:' || !ALLOWED_IMAGE_HOSTS.has(targetUrl.hostname)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Image host not allowed');
+        return;
+      }
+      const imgRes = await fetchWithTimeout(targetUrl.toString(), 8000);
+      if (!imgRes.ok) {
+        res.writeHead(imgRes.status, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Upstream image error');
+        return;
+      }
+      const contentType = String(imgRes.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+      if (!contentType.startsWith('image/')) {
+        res.writeHead(415, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Unsupported media type');
+        return;
+      }
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.byteLength > 4 * 1024 * 1024) {
+        res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Image too large');
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Cache-Control': 'public, max-age=86400'
+      });
+      res.end(buf);
+    } catch {
+      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Image proxy failed');
+    }
     return;
   }
 
@@ -83,13 +370,15 @@ const server = http.createServer((req, res) => {
 server.listen(port, '0.0.0.0', () => {
   const ips = getLanIpv4Addresses();
   console.log('\n==============================================================');
-  console.log(' Neo 2 E-Ink Calendar Preview Server (web/dist)');
+  console.log(' Neo 2 E-Ink Calendar Preview Server (web/dist + Live Feeds)');
   console.log('==============================================================');
   console.log(` PC Device Simulator : http://localhost:${port}/preview/device-frame.html`);
   console.log(` Local Full-Bleed    : http://localhost:${port}/`);
   ips.forEach((ip) => {
     console.log(` LAN (${ip.name}) : http://${ip.address}:${port}/`);
   });
+  console.log(` Live AI News API    : http://localhost:${port}/api/preview/news`);
+  console.log(` Live Daily Art API  : http://localhost:${port}/api/preview/gallery`);
   console.log(` Health Check        : http://localhost:${port}/health`);
   console.log('--------------------------------------------------------------');
   console.log(' Press Ctrl+C to stop the preview server.');
