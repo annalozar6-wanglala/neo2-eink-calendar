@@ -245,20 +245,25 @@ function buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventD
     if (cell.lunar.jieQi) classes.push('has-jieqi');
     if (isToday) classes.push('today');
 
+    let subLabel = cell.lunar.lunarShortLabel;
+    if (hInfo.isStatutoryRest && hInfo.name && !cell.lunar.jieQi) {
+      subLabel = String(hInfo.name).replace(/节$/, '').slice(0, 3);
+    } else if (hInfo.isMakeupWorkday && !cell.lunar.jieQi) {
+      subLabel = '补班';
+    }
+
     const children = [
       h('div', { className: 'cal-cell-num tabular-nums', textContent: String(cell.day) }),
-      h('div', { className: 'cal-cell-sub', textContent: cell.lunar.lunarShortLabel })
+      h('div', { className: 'cal-cell-sub', textContent: subLabel })
     ];
 
     if (hInfo.badge) {
       children.push(
         h('span', {
-          className: `cal-badge${hInfo.isMakeupWorkday ? ' work' : ''}`,
+          className: `cal-badge${hInfo.isMakeupWorkday ? ' work' : ' rest'}`,
           textContent: hInfo.badge
         })
       );
-    } else if (colIdx >= 5 && cell.inCurrentMonth && !hInfo.isMakeupWorkday) {
-      children.push(h('span', { className: 'cal-weekend-dot', 'aria-hidden': 'true' }));
     }
 
     if (eventDateSet && eventDateSet.has(cell.dateStr)) {

@@ -53,6 +53,7 @@ public class NativeFeedProxy {
 
     private static final Set<String> ALLOWED_IMAGE_HOSTS = new HashSet<>(
             Arrays.asList(
+                    "openaccess-cdn.clevelandart.org",
                     "cn.bing.com",
                     "www.bing.com",
                     "s.cn.bing.net",
@@ -308,103 +309,139 @@ public class NativeFeedProxy {
         String y = String.format(Locale.US, "%04d", cal.get(Calendar.YEAR));
         String m = String.format(Locale.US, "%02d", cal.get(Calendar.MONTH) + 1);
         String d = String.format(Locale.US, "%02d", cal.get(Calendar.DAY_OF_MONTH));
+        int dayOfYear = cal.get(Calendar.DAY_OF_YEAR);
 
-        long deadlineMs = System.currentTimeMillis() + 5500L;
-        // Primary: China-direct cn.bing.com (fast without VPN), with www.bing.com fallback if empty
-        Future<String> bingFuture = executor.submit(() -> {
-            String cn = fetchTextSafe(
-                    "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN",
-                    FEED_TIMEOUT_MS
-            );
-            if (!cn.isEmpty()) return cn;
-            return fetchTextSafe(
-                    "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN",
-                    OVERSEAS_TIMEOUT_MS
-            );
-        });
-        // Bonus overseas source: short timeout so blocked Wikipedia in China never delays Bing
-        Future<String> wikiFuture = executor.submit(() -> fetchTextSafe(
-                "https://zh.wikipedia.org/api/rest_v1/feed/featured/" + y + "/" + m + "/" + d,
-                OVERSEAS_TIMEOUT_MS
+        String[] museumQueries = new String[]{
+                "q=ink+landscape+paper&has_image=1&cc0=1&limit=12",
+                "type=Print&q=woodblock&has_image=1&cc0=1&limit=12",
+                "type=Print&q=etching+landscape&has_image=1&cc0=1&limit=12",
+                "q=bamboo+ink&has_image=1&cc0=1&limit=12"
+        };
+        String[] themeLabels = new String[]{
+                "水墨山水 · 馆藏",
+                "木刻版画 · 馆藏",
+                "风景蚀刻 · 馆藏",
+                "墨竹花鸟 · 馆藏"
+        };
+        int themeIdx = dayOfYear % museumQueries.length;
+        int skip = ((dayOfYear / museumQueries.length) % 4) * 3;
+        String cmaUrl = "https://openaccess-api.clevelandart.org/api/artworks/?"
+                + museumQueries[themeIdx] + "&skip=" + skip;
+        String themeCredit = themeLabels[themeIdx];
+
+        long deadlineMs = System.currentTimeMillis() + 6500L;
+
+        // Primary: Cleveland Museum of Art CC0 Ink / Woodblock / Etching (native E-Ink paper medium)
+        Future<String> cmaFuture = executor.submit(() -> fetchTextSafe(cmaUrl, 5000));
+        // Secondary fallback: China-direct cn.bing.com (only used if museum API returns empty)
+        Future<String> bingFuture = executor.submit(() -> fetchTextSafe(
+                "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=3&mkt=zh-CN",
+                FEED_TIMEOUT_MS
         ));
 
-        String bingText = awaitUntil(bingFuture, deadlineMs);
-        long wikiDeadline = !bingText.isEmpty()
-                ? Math.min(deadlineMs, System.currentTimeMillis() + 350L)
-                : Math.min(deadlineMs, System.currentTimeMillis() + 1500L);
-        String wikiText = awaitUntil(wikiFuture, wikiDeadline);
+        String cmaText = awaitUntil(cmaFuture, deadlineMs);
         JSONArray items = new JSONArray();
 
-        if (!bingText.isEmpty()) {
+        if (!cmaText.isEmpty()) {
             try {
-                JSONObject bingObj = new JSONObject(bingText);
-                JSONArray images = bingObj.optJSONArray("images");
-                if (images != null) {
-                    for (int i = 0; i < images.length(); i++) {
-                        JSONObject img = images.optJSONObject(i);
-                        if (img == null) continue;
-                        String rawUrl = img.optString("url", "").trim();
-                        if (rawUrl.isEmpty()) continue;
-                        String fullUrl = rawUrl.startsWith("http") ? rawUrl : "https://cn.bing.com" + rawUrl;
-                        String rawCopy = img.optString("copyright", "");
-                        String cleanDesc = rawCopy.replaceAll("\\s*\\(©[^)]*\\)\\s*$", "").trim();
-                        String dateRaw = img.optString("enddate", img.optString("startdate", ""));
-                        String fmtDate = dateRaw.length() == 8
-                                ? dateRaw.substring(0, 4) + "-" + dateRaw.substring(4, 6) + "-" + dateRaw.substring(6, 8)
-                                : y + "-" + m + "-" + d;
-                        String title = img.optString("title", "").trim();
-                        if (title.isEmpty()) {
-                            title = !cleanDesc.isEmpty() ? cleanDesc : "Bing 每日精选";
+                JSONObject cmaObj = new JSONObject(cmaText);
+                JSONArray dataArr = cmaObj.optJSONArray("data");
+                if (dataArr != null) {
+                    List<JSONObject> eligible = new ArrayList<>();
+                    for (int i = 0; i < dataArr.length(); i++) {
+                        JSONObject art = dataArr.optJSONObject(i);
+                        if (art == null) continue;
+                        JSONObject images = art.optJSONObject("images");
+                        JSONObject webImg = images != null ? images.optJSONObject("web") : null;
+                        if (webImg == null) continue;
+                        String imgUrl = webImg.optString("url", "").trim();
+                        if (!isAllowedImageUrl(imgUrl)) continue;
+                        int w = parsePositiveInt(webImg.optString("width", "0"));
+                        int h = parsePositiveInt(webImg.optString("height", "0"));
+                        if (w >= 400 && h >= 400) {
+                            double ratio = (double) w / (double) h;
+                            if (ratio < 0.52 || ratio > 1.80) continue;
                         }
+                        eligible.add(art);
+                    }
+
+                    // Keep curated daily pick first (max 3 museum prints so gallery stays serene & focused)
+                    int pickLimit = Math.min(3, eligible.size());
+                    for (int i = 0; i < pickLimit; i++) {
+                        JSONObject art = eligible.get((dayOfYear + i) % eligible.size());
+                        JSONObject webImg = art.optJSONObject("images").optJSONObject("web");
+                        String imgUrl = webImg.optString("url", "").trim();
+                        String title = clip(art.optString("title", "馆藏版画").trim(), 28);
+                        String dateLabel = art.optString("creation_date", "").trim();
+                        String credit = !dateLabel.isEmpty() ? (themeCredit + " · " + clip(dateLabel, 14)) : themeCredit;
 
                         JSONObject entry = new JSONObject();
-                        entry.put("id", "bing-" + (!dateRaw.isEmpty() ? dateRaw : String.valueOf(i)));
-                        entry.put("date", fmtDate);
+                        entry.put("id", "cma-" + art.optString("accession_number", String.valueOf(i)));
+                        entry.put("date", y + "-" + m + "-" + d);
                         entry.put("title", title);
-                        entry.put("subtitle", !cleanDesc.isEmpty() ? cleanDesc : "Bing 每日高清摄影");
-                        entry.put("credit", "Bing 每日一图");
-                        entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(fullUrl, "UTF-8"));
+                        entry.put("subtitle", art.optString("technique", themeCredit));
+                        entry.put("credit", credit);
+                        entry.put("fit", "contain");
+                        entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(imgUrl, "UTF-8"));
                         items.put(entry);
                     }
                 }
             } catch (Exception ignored) {
-                // ignore malformed Bing JSON
+                // fallback to Bing below
             }
         }
 
-        if (!wikiText.isEmpty()) {
-            try {
-                JSONObject wikiObj = new JSONObject(wikiText);
-                JSONObject wImg = wikiObj.optJSONObject("image");
-                if (wImg != null) {
-                    JSONObject thumb = wImg.optJSONObject("thumbnail");
-                    JSONObject full = wImg.optJSONObject("image");
-                    String rawUrl = thumb != null ? thumb.optString("source", "") : "";
-                    if (rawUrl.isEmpty() && full != null) {
-                        rawUrl = full.optString("source", "");
+        // Only fall back to Bing China if museum API produced zero artworks
+        if (items.length() == 0) {
+            String bingText = awaitUntil(bingFuture, Math.min(deadlineMs, System.currentTimeMillis() + 2500L));
+            if (!bingText.isEmpty()) {
+                try {
+                    JSONObject bingObj = new JSONObject(bingText);
+                    JSONArray images = bingObj.optJSONArray("images");
+                    if (images != null && images.length() > 0) {
+                        JSONObject img = images.optJSONObject(0);
+                        if (img != null) {
+                            String rawUrl = img.optString("url", "").trim();
+                            if (!rawUrl.isEmpty()) {
+                                String fullUrl = rawUrl.startsWith("http") ? rawUrl : "https://cn.bing.com" + rawUrl;
+                                String rawCopy = img.optString("copyright", "");
+                                String cleanDesc = rawCopy.replaceAll("\\s*\\(©[^)]*\\)\\s*$", "").trim();
+                                String title = img.optString("title", "").trim();
+                                if (title.isEmpty()) {
+                                    title = !cleanDesc.isEmpty() ? cleanDesc : "每日精选画报";
+                                }
+                                JSONObject entry = new JSONObject();
+                                entry.put("id", "bing-" + y + m + d);
+                                entry.put("date", y + "-" + m + "-" + d);
+                                entry.put("title", clip(title, 24));
+                                entry.put("subtitle", cleanDesc);
+                                entry.put("credit", "Bing 每日一图");
+                                entry.put("fit", "contain");
+                                entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(fullUrl, "UTF-8"));
+                                items.put(entry);
+                            }
+                        }
                     }
-                    if (!rawUrl.isEmpty()) {
-                        JSONObject descObj = wImg.optJSONObject("description");
-                        String desc = descObj != null ? decodeXmlEntities(descObj.optString("text", "")) : "";
-                        JSONObject entry = new JSONObject();
-                        entry.put("id", "wiki-" + y + m + d);
-                        entry.put("date", y + "-" + m + "-" + d);
-                        entry.put("title", !desc.isEmpty() ? clip(desc, 32) : "维基共享资源 · 每日精选");
-                        entry.put("subtitle", !desc.isEmpty() ? clip(desc, 60) : "Wikimedia Commons POTD");
-                        entry.put("credit", "Wikimedia 每日图片");
-                        entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(rawUrl, "UTF-8"));
-                        items.put(entry);
-                    }
+                } catch (Exception ignored) {
+                    // offline prints will be shown
                 }
-            } catch (Exception ignored) {
-                // ignore malformed Wikimedia JSON
             }
+        } else {
+            bingFuture.cancel(true);
         }
 
         JSONObject payload = new JSONObject();
         payload.put("updatedAt", formatIsoNowUtc());
         payload.put("items", items);
         return payload.toString();
+    }
+
+    private static int parsePositiveInt(String raw) {
+        try {
+            return Integer.parseInt(raw == null ? "0" : raw.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private void pushUniqueNews(List<JSONObject> target, Set<String> seen, RssItem item, String tag) {

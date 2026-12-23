@@ -72,12 +72,12 @@ function buildArtSvg(art) {
 
 function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
   const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 420;
+  canvas.width = 660;
+  canvas.height = 540;
   canvas.className = 'gallery-eink-canvas';
   canvas.setAttribute('aria-label', item.title || '每日画报');
 
-  const loadingHint = h('div', { className: 'gallery-loading-hint', textContent: '正在进行墨水屏灰阶成像…' });
+  const loadingHint = h('div', { className: 'gallery-loading-hint', textContent: '正在进行墨水屏版画成像…' });
   stage.appendChild(loadingHint);
 
   const img = new Image();
@@ -87,7 +87,7 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
   img.onload = () => {
     if (!stage.isConnected) return;
     stage.textContent = '';
-    const ok = renderEinkCanvas(img, canvas, ditherMode);
+    const ok = renderEinkCanvas(img, canvas, ditherMode, { fit: item.fit || 'contain' });
     if (ok) {
       stage.appendChild(canvas);
     } else {
@@ -160,8 +160,8 @@ export function renderGalleryView(container, ctx) {
       h('button', {
         type: 'button',
         className: 'gallery-mode-btn',
-        textContent: ditherMode === 'atkinson' ? '版画抖动' : '16阶灰阶',
-        title: '切换 Carta 1300 16阶灰阶 / Atkinson 版画抖动算法',
+        textContent: ditherMode === 'atkinson' ? '版画抖动' : '16阶水墨',
+        title: '切换 TRMNL 版画抖动 / 16阶水墨算法',
         onClick: onToggleDitherMode
       })
     );
@@ -170,9 +170,10 @@ export function renderGalleryView(container, ctx) {
     controls.push(
       h('button', {
         type: 'button',
-        className: 'gallery-mode-btn',
-        textContent: galleryFeed.loading ? '拉取中…' : '刷新',
-        title: '重新拉取在线每日画报',
+        className: 'gallery-switch-btn',
+        textContent: galleryFeed.loading ? '…' : '↻',
+        'aria-label': '刷新今日画报',
+        title: '刷新今日博物馆画报',
         onClick: onRefreshGallery
       })
     );
@@ -181,15 +182,8 @@ export function renderGalleryView(container, ctx) {
     h('button', {
       type: 'button',
       className: 'gallery-switch-btn',
-      textContent: '‹',
-      'aria-label': '上一幅画报',
-      onClick: () => onShiftGallery(-1)
-    }),
-    h('button', {
-      type: 'button',
-      className: 'gallery-switch-btn',
-      textContent: '›',
-      'aria-label': '下一幅画报',
+      textContent: '换一幅',
+      'aria-label': '切换下一幅画报',
       onClick: () => onShiftGallery(1)
     })
   );
@@ -205,12 +199,11 @@ export function renderGalleryView(container, ctx) {
     ]),
     h('div', { className: 'gallery-caption-bar' }, [
       h('div', { className: 'gallery-art-meta' }, [
-        h('span', { className: 'gallery-art-index tabular-nums', textContent: `${pad2(artIdx + 1)}/${pad2(playlist.length)}` }),
         h('span', { className: 'gallery-art-title', textContent: activeItem.title }),
         h('span', {
           className: 'gallery-art-sub',
           textContent: galleryFeed.loading && liveItems.length === 0
-            ? '正在拉取今日在线画报…'
+            ? '正在拉取今日画报…'
             : (activeItem.credit || activeItem.subtitle || '')
         })
       ]),

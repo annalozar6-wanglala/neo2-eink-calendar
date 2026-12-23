@@ -14,6 +14,7 @@ public class NativeFeedProxyTest {
 
     @Test
     public void imageProxyAllowlistBlocksUntrustedHostsAndHttp() {
+        assertTrue(NativeFeedProxy.isAllowedImageUrl("https://openaccess-cdn.clevelandart.org/1982.34/1982.34_web.jpg"));
         assertTrue(NativeFeedProxy.isAllowedImageUrl("https://www.bing.com/th?id=OHR.Test_1920x1080.jpg"));
         assertTrue(NativeFeedProxy.isAllowedImageUrl("https://cn.bing.com/th?id=OHR.Test.jpg"));
         assertTrue(NativeFeedProxy.isAllowedImageUrl("https://s.cn.bing.net/th?id=OHR.Test.jpg"));

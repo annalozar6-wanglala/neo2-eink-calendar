@@ -24,6 +24,7 @@ const MIME = {
 };
 
 const ALLOWED_IMAGE_HOSTS = new Set([
+  'openaccess-cdn.clevelandart.org',
   'cn.bing.com',
   'www.bing.com',
   's.cn.bing.net',
@@ -218,48 +219,67 @@ async function fetchDailyGalleryList(force = false) {
   const y = today.getFullYear();
   const m = String(today.getMonth() + 1).padStart(2, '0');
   const d = String(today.getDate()).padStart(2, '0');
+  const dayOfYear = Math.max(1, Math.floor((Date.UTC(y, today.getMonth(), today.getDate()) - Date.UTC(y, 0, 1)) / 86400000) + 1);
 
-  const [bingRes, wikiRes] = await Promise.allSettled([
-    fetchWithTimeout('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN', 4500)
-      .then((r) => (r.ok ? r.json() : null)),
-    fetchWithTimeout(`https://zh.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`, 2200)
+  const museumQueries = [
+    { q: 'q=ink+landscape+paper&has_image=1&cc0=1&limit=12', credit: '水墨山水 · 馆藏' },
+    { q: 'type=Print&q=woodblock&has_image=1&cc0=1&limit=12', credit: '木刻版画 · 馆藏' },
+    { q: 'type=Print&q=etching+landscape&has_image=1&cc0=1&limit=12', credit: '风景蚀刻 · 馆藏' },
+    { q: 'q=bamboo+ink&has_image=1&cc0=1&limit=12', credit: '墨竹花鸟 · 馆藏' }
+  ];
+  const theme = museumQueries[dayOfYear % museumQueries.length];
+  const skip = (Math.floor(dayOfYear / museumQueries.length) % 4) * 3;
+  const cmaUrl = `https://openaccess-api.clevelandart.org/api/artworks/?${theme.q}&skip=${skip}`;
+
+  const [cmaRes, bingRes] = await Promise.allSettled([
+    fetchWithTimeout(cmaUrl, 5000).then((r) => (r.ok ? r.json() : null)),
+    fetchWithTimeout('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=3&mkt=zh-CN', 4500)
       .then((r) => (r.ok ? r.json() : null))
   ]);
 
-  if (bingRes.status === 'fulfilled' && bingRes.value && Array.isArray(bingRes.value.images)) {
-    bingRes.value.images.forEach((img, idx) => {
-      if (!img || !img.url) return;
+  if (cmaRes.status === 'fulfilled' && cmaRes.value && Array.isArray(cmaRes.value.data)) {
+    const eligible = cmaRes.value.data.filter((art) => {
+      const wImg = art && art.images && art.images.web;
+      if (!wImg || !wImg.url) return false;
+      const w = Number(wImg.width || 0);
+      const h = Number(wImg.height || 0);
+      if (w >= 400 && h >= 400) {
+        const ratio = w / h;
+        if (ratio < 0.52 || ratio > 1.8) return false;
+      }
+      return true;
+    });
+    const limit = Math.min(3, eligible.length);
+    for (let i = 0; i < limit; i += 1) {
+      const art = eligible[(dayOfYear + i) % eligible.length];
+      const imgUrl = art.images.web.url;
+      const dateLabel = String(art.creation_date || '').trim();
+      items.push({
+        id: `cma-${art.accession_number || i}`,
+        date: `${y}-${m}-${d}`,
+        title: String(art.title || '馆藏版画').trim().slice(0, 28),
+        subtitle: String(art.technique || theme.credit),
+        credit: dateLabel ? `${theme.credit} · ${dateLabel.slice(0, 14)}` : theme.credit,
+        fit: 'contain',
+        imageUrl: `/api/preview/image?url=${encodeURIComponent(imgUrl)}`
+      });
+    }
+  }
+
+  if (items.length === 0 && bingRes.status === 'fulfilled' && bingRes.value && Array.isArray(bingRes.value.images)) {
+    const img = bingRes.value.images[0];
+    if (img && img.url) {
       const fullUrl = img.url.startsWith('http') ? img.url : `https://cn.bing.com${img.url}`;
       const rawCopy = String(img.copyright || '');
       const cleanDesc = rawCopy.replace(/\s*\(©[^)]*\)\s*$/, '').trim();
-      const dateRaw = String(img.enddate || img.startdate || '');
-      const fmtDate = dateRaw.length === 8
-        ? `${dateRaw.slice(0, 4)}-${dateRaw.slice(4, 6)}-${dateRaw.slice(6, 8)}`
-        : `${y}-${m}-${d}`;
       items.push({
-        id: `bing-${dateRaw || idx}`,
-        date: fmtDate,
-        title: img.title || cleanDesc || 'Bing 每日精选',
+        id: `bing-${y}${m}${d}`,
+        date: `${y}-${m}-${d}`,
+        title: (img.title || cleanDesc || '每日精选画报').slice(0, 24),
         subtitle: cleanDesc || 'Bing 每日高清摄影',
         credit: 'Bing 每日一图',
+        fit: 'contain',
         imageUrl: `/api/preview/image?url=${encodeURIComponent(fullUrl)}`
-      });
-    });
-  }
-
-  if (wikiRes.status === 'fulfilled' && wikiRes.value && wikiRes.value.image) {
-    const wImg = wikiRes.value.image;
-    const rawUrl = wImg.thumbnail?.source || wImg.image?.source;
-    if (rawUrl) {
-      items.push({
-        id: `wiki-${y}${m}${d}`,
-        date: `${y}-${m}-${d}`,
-        title: wImg.description?.text
-          ? decodeXmlEntities(wImg.description.text).slice(0, 32)
-          : '维基共享资源 · 每日精选',
-        subtitle: wImg.description?.text ? decodeXmlEntities(wImg.description.text).slice(0, 60) : 'Wikimedia Commons POTD',
-        credit: 'Wikimedia 每日图片',
-        imageUrl: `/api/preview/image?url=${encodeURIComponent(rawUrl)}`
       });
     }
   }

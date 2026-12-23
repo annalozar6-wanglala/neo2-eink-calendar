@@ -3,14 +3,17 @@
    Strictly ZERO gradients, shadows, blur, transitions, or animations.
    ========================================================================== */
 :root {
+  /* Dynamic 6-inch physical scale factor (auto-calibrated by main.js: minDim / 536) */
+  --s: 1;
+
   /* Calibrated Carta 1300 E-Ink Grayscale Spectrum (16-level friendly) */
   --ink-paper: #FFFFFF;     /* Pure paper highlight */
-  --ink-wash: #F2F2F2;      /* Soft weekend column / subtle panel wash */
-  --ink-tint: #E5E5E5;      /* Statutory rest block / active tab / elevated tint */
-  --ink-mid-tint: #D0D0D0;  /* Fine structural dividers & progress track */
-  --ink-line: #888888;      /* Crisp internal hairlines */
-  --ink-muted: #555555;     /* Lunar captions, past weather, outside-month dates */
-  --ink-dark: #222222;      /* Charcoal secondary ink & dark badges */
+  --ink-wash: #ECECEC;      /* Clearer weekend column / subtle panel wash on reflective E-Ink */
+  --ink-tint: #DEDEDE;      /* Statutory rest block / active tab / elevated tint */
+  --ink-mid-tint: #CCCCCC;  /* Fine structural dividers & progress track */
+  --ink-line: #767676;      /* Crisp internal hairlines */
+  --ink-muted: #444444;     /* Lunar captions, past weather, outside-month dates (darker for desk legibility) */
+  --ink-dark: #1E1E1E;      /* Charcoal secondary ink & dark badges */
   --ink-black: #000000;     /* Deepest ink anchor: clock, today, primary rules */
 
   /* Elevated Editorial Typography Stacks (100% local, zero network font fetch) */
@@ -20,9 +23,9 @@
   --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
 
   /* Physical ergonomics baseline (536 x 724 CSS px = 90.6 x 122.4 mm @ DPR 2) */
-  --nav-height: 48px;
-  --topbar-height: 46px;
-  --touch-min: 48px;
+  --nav-height: calc(48px * var(--s));
+  --topbar-height: calc(46px * var(--s));
+  --touch-min: calc(46px * var(--s));
   --border-heavy: 2px solid var(--ink-black);
   --border-med: 1.5px solid var(--ink-dark);
   --border-thin: 1px solid var(--ink-line);

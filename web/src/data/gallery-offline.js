@@ -98,18 +98,18 @@ export const OFFLINE_GALLERY = [
       }
     ],
     shapes: [
-      // Rich charcoal woodblock night sky
-      { tag: 'rect', attrs: { x: 0, y: 0, width: 480, height: 300, fill: '#222222' } },
-      { tag: 'rect', attrs: { x: 0, y: 0, width: 480, height: 300, fill: 'url(#night-stars)' } },
-      // Radiant white full moon with calibrated E-Ink concentric glow
-      { tag: 'circle', attrs: { cx: 296, cy: 132, r: 92, fill: '#3A3A3A' } },
-      { tag: 'circle', attrs: { cx: 296, cy: 132, r: 76, fill: '#FFFFFF' } },
+      // Bright high-key woodblock paper sky (optimized for reflective E-Ink — never muddy dark)
+      { tag: 'rect', attrs: { x: 0, y: 0, width: 480, height: 300, fill: '#F7F7F7' } },
+      { tag: 'rect', attrs: { x: 0, y: 0, width: 480, height: 220, fill: 'url(#night-stars)' } },
+      // Radiant white full moon with crisp ink ring
+      { tag: 'circle', attrs: { cx: 296, cy: 132, r: 88, fill: '#EAEAEA' } },
+      { tag: 'circle', attrs: { cx: 296, cy: 132, r: 74, fill: '#FFFFFF', stroke: '#222222', 'stroke-width': 1.5 } },
       // Subtle lunar mare texture in pale ink gray
       { tag: 'path', attrs: { d: 'M252 108 Q272 96 286 112 Q274 128 258 122 Z', fill: '#E8E8E8' } },
       { tag: 'path', attrs: { d: 'M314 142 Q336 132 346 156 Q326 172 308 160 Z', fill: '#ECECEC' } },
       // Distant misty ridge at bottom
-      { tag: 'path', attrs: { d: 'M0 248 Q120 218 240 244 T480 232 L480 300 L0 300 Z', fill: '#4A4A4A' } },
-      { tag: 'path', attrs: { d: 'M0 264 Q150 244 310 268 T480 258 L480 300 L0 300 Z', fill: '#111111' } },
+      { tag: 'path', attrs: { d: 'M0 248 Q120 218 240 244 T480 232 L480 300 L0 300 Z', fill: '#CCCCCC' } },
+      { tag: 'path', attrs: { d: 'M0 264 Q150 244 310 268 T480 258 L480 300 L0 300 Z', fill: '#222222' } },
       // Sculpted twisting pine bough entering from top-left
       { tag: 'path', attrs: { d: 'M0 44 Q72 64 136 96 Q196 126 264 114 Q314 106 344 122', fill: 'none', stroke: '#000000', 'stroke-width': 11, 'stroke-linecap': 'round' } },
       { tag: 'path', attrs: { d: 'M126 92 Q154 62 214 54', fill: 'none', stroke: '#000000', 'stroke-width': 6, 'stroke-linecap': 'round' } },

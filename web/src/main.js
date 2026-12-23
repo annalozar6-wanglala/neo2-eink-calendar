@@ -103,7 +103,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     todoFilter: 'all',
     newsSourceFilter: 'all',
     galleryOffset: 0,
-    ditherMode: 'grayscale16',
+    ditherMode: 'atkinson',
     runtimeState: bridge.getRuntimeState().state || 'ACTIVE',
     events: []
   };
@@ -183,6 +183,10 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     const landscape = computeIsLandscape();
     if (landscape) mountEl.classList.add('layout-landscape');
     else mountEl.classList.remove('layout-landscape');
+    // Calibrate physical 6-inch scale regardless of Android WebView reported DPR (baseline short edge = 536 CSS px)
+    const minDim = Math.min(window.innerWidth || 536, window.innerHeight || 536);
+    const uiScale = Math.max(0.95, Math.min(1.52, minDim / 536));
+    document.documentElement.style.setProperty('--s', uiScale.toFixed(3));
     return landscape;
   }
 
