@@ -386,7 +386,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  position: relative;
 }
+
+/* Museum print mat precision crop marks */
+.gallery-corner {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-color: var(--ink-dark);
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+}
+
+.gallery-corner-tl { top: 4px; left: 4px; border-top-width: 1.5px; border-left-width: 1.5px; }
+.gallery-corner-tr { top: 4px; right: 4px; border-top-width: 1.5px; border-right-width: 1.5px; }
+.gallery-corner-bl { bottom: 4px; left: 4px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
+.gallery-corner-br { bottom: 4px; right: 4px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
 
 .gallery-art-stage {
   width: 100%;
@@ -456,8 +473,20 @@
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px 8px;
-  border-bottom: 1.5px solid var(--ink-black);
+  border-bottom: 2px solid var(--ink-black);
+  position: relative;
   flex-shrink: 0;
+}
+
+.news-masthead::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 1px;
+  background: var(--ink-black);
+  pointer-events: none;
 }
 
 .news-masthead-left {
@@ -526,6 +555,14 @@
 .news-article-card {
   padding: 10px 0 11px;
   border-bottom: 1px solid var(--ink-mid-tint);
+}
+
+.news-article-card.is-lead {
+  padding: 10px 0 12px 10px;
+  border-left: 3px solid var(--ink-black);
+  background: var(--ink-wash);
+  padding-right: 10px;
+  margin-bottom: 4px;
 }
 
 .news-article-card:first-child {
@@ -701,8 +738,30 @@
 .gallery-date-meta {
   text-align: right;
   font-family: var(--font-serif);
-  font-size: 16px;
+  font-size: 15px;
   color: var(--ink-dark);
+}
+
+.gallery-lunar-moon-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.gallery-moon-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--ink-line);
+}
+
+.gallery-moon-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-black);
+  margin-left: 4px;
 }
 
 .gallery-quote-block {

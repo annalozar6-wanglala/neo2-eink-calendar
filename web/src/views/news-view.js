@@ -57,11 +57,16 @@ export function renderNewsView(container, ctx) {
 
   const root = h('div', { className: 'news-view' });
 
-  // Editorial Newspaper Masthead
+  // Editorial Newspaper Masthead with Issue Number (Day of Year)
   const [y, m, d] = String(todayDateStr || '').split('-').map(Number);
   const dateCaption = y && m && d ? `${y}年${m}月${d}日` : todayDateStr;
+  let issueNo = '';
+  if (y && m && d) {
+    const doy = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400000) + 1;
+    issueNo = `NO.${String(doy).padStart(3, '0')}`;
+  }
   const updatedText = formatUpdatedClock(news.fetchedAtMs);
-  const metaParts = [dateCaption, `共 ${allItems.length} 条`];
+  const metaParts = [issueNo, dateCaption, `共 ${allItems.length} 条`].filter(Boolean);
   if (updatedText) metaParts.push(updatedText);
   if (news.stale) metaParts.push('缓存');
 
@@ -154,7 +159,8 @@ export function renderNewsView(container, ctx) {
         cardChildren.push(h('p', { className: 'news-article-summary', textContent: it.summary }));
       }
 
-      list.appendChild(h('li', { className: 'news-article-card' }, cardChildren));
+      const cardClass = idx === 0 && activeFilter === 'all' ? 'news-article-card is-lead' : 'news-article-card';
+      list.appendChild(h('li', { className: cardClass }, cardChildren));
     });
     scroll.appendChild(list);
   }

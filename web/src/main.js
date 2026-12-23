@@ -12,7 +12,7 @@ import { StorageManager } from './core/storage.js';
 import { TodoStore } from './core/todo-store.js';
 import { NeoBridgeAdapter } from './core/bridge.js';
 import { ScreenRedrawController } from './core/screen-redraw.js';
-import { createRedrawIconSvg, createSettingsIconSvg } from './components/weather-icons.js';
+import { createNavIconSvg, createRedrawIconSvg, createSettingsIconSvg } from './components/weather-icons.js';
 import { renderSettingsModal } from './components/settings-modal.js';
 import { renderCalendarView, updateClockDigitsInPlace } from './views/calendar-view.js';
 import { renderAgendaView } from './views/agenda-view.js';
@@ -37,6 +37,18 @@ function parseDateOverrideFromUrl() {
     // ignore
   }
   return null;
+}
+
+function computeYearProgress(dateStr) {
+  const [y, m, d] = String(dateStr || '').split('-').map(Number);
+  if (!y || !m || !d) return { dayOfYear: 1, totalDays: 365, pct: 0 };
+  const start = Date.UTC(y, 0, 1);
+  const end = Date.UTC(y + 1, 0, 1);
+  const cur = Date.UTC(y, m - 1, d);
+  const totalDays = Math.round((end - start) / 86400000);
+  const dayOfYear = Math.max(1, Math.min(totalDays, Math.round((cur - start) / 86400000) + 1));
+  const pct = Math.min(100, Math.max(0, (dayOfYear / totalDays) * 100));
+  return { dayOfYear, totalDays, pct };
 }
 
 function createEl(tag, attrs = {}, children = []) {
@@ -256,24 +268,37 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
 
     topbar.appendChild(createEl('div', { className: 'topbar-left' }, leftChildren));
     topbar.appendChild(createEl('div', { className: 'topbar-right' }, rightChildren));
+
+    const yp = computeYearProgress(todayDateStr);
+    const fill = createEl('span', { className: 'year-progress-fill' });
+    fill.style.width = `${yp.pct.toFixed(1)}%`;
+    topbar.appendChild(
+      createEl('div', {
+        className: 'year-progress-track',
+        title: `年度进度：第 ${yp.dayOfYear} / ${yp.totalDays} 天 (${Math.round(yp.pct)}%)`,
+        'aria-hidden': 'true'
+      }, [fill])
+    );
   }
 
   function renderNav() {
     bottomNav.textContent = '';
     TABS.forEach((tab) => {
-      bottomNav.appendChild(
-        createEl('button', {
-          type: 'button',
-          className: `nav-tab${state.activeTab === tab.id ? ' active' : ''}`,
-          textContent: tab.label,
-          'data-tab': tab.id,
-          onClick: () => {
-            if (state.activeTab === tab.id) return;
-            state.activeTab = tab.id;
-            renderAll();
-          }
-        })
-      );
+      const isActive = state.activeTab === tab.id;
+      const btn = createEl('button', {
+        type: 'button',
+        className: `nav-tab${isActive ? ' active' : ''}`,
+        'data-tab': tab.id,
+        onClick: () => {
+          if (state.activeTab === tab.id) return;
+          state.activeTab = tab.id;
+          renderAll();
+        }
+      }, [
+        createEl('span', { className: 'nav-tab-icon' }, [createNavIconSvg(tab.id, isActive)]),
+        createEl('span', { className: 'nav-tab-label', textContent: tab.label })
+      ]);
+      bottomNav.appendChild(btn);
     });
   }
 

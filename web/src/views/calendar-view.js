@@ -1,6 +1,6 @@
 import { formatDateStr, getDayLunarInfo, getMonthMatrix, WEEKDAY_HEADERS } from '../core/lunar.js';
 import { getDailyQuote } from '../data/quotes-offline.js';
-import { createWeatherIconSvg } from '../components/weather-icons.js';
+import { createMoonPhaseSvg, createWeatherIconSvg, getMoonPhaseInfo } from '../components/weather-icons.js';
 
 function h(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -323,15 +323,20 @@ export function renderCalendarView(container, ctx) {
   const root = h('div', { className: 'cal-view' });
 
   const shortWeekday = toShortWeekdayCn(todayLunar.weekdayCn);
+  const moonInfo = getMoonPhaseInfo(todayLunar.lunarDay);
 
   if (isLandscape) {
     // Dedicated Landscape Braun Desk Console: strict single-line editorial date masthead
+    const lsMoonWrap = h('span', { className: 'moon-phase-badge', title: `今晚月相：${moonInfo.name}` }, [
+      createMoonPhaseSvg(todayLunar.lunarDay, 13)
+    ]);
     const lsDateHeader = h('div', { className: 'ls-date-header' }, [
       h('span', { className: 'ls-date-solar-wrap' }, [
         h('span', { className: 'ls-date-solar tabular-nums', textContent: `${tm}月${td}日` }),
         h('span', { className: 'ls-date-weekday', textContent: shortWeekday })
       ]),
       h('span', { className: 'ls-date-lunar-wrap' }, [
+        lsMoonWrap,
         h('span', { className: 'ls-date-lunar', textContent: todayLunar.lunarFullCn }),
         sealText ? h('span', { className: 'hero-seal', textContent: sealText }) : null
       ])
@@ -374,7 +379,10 @@ export function renderCalendarView(container, ctx) {
         ])
       ]),
       h('div', { className: 'hero-lunar-footer' }, [
-        h('span', { className: 'hero-lunar', textContent: todayLunar.lunarFullCn }),
+        h('span', { className: 'hero-lunar-group', title: `今晚月相：${moonInfo.name}` }, [
+          h('span', { className: 'moon-phase-badge' }, [createMoonPhaseSvg(todayLunar.lunarDay, 14)]),
+          h('span', { className: 'hero-lunar', textContent: todayLunar.lunarFullCn })
+        ]),
         sealText ? h('span', { className: 'hero-seal', textContent: sealText }) : null
       ])
     ]);

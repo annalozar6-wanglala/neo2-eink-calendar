@@ -32,12 +32,12 @@
   display: none;
 }
 
-/* Editorial Print Masthead Top Bar: 44px */
+/* Editorial Print Masthead Top Bar: 44px + Live Year Progress Gauge */
 .topbar {
   height: 44px;
   min-height: 44px;
   padding: 0 6px 0 14px;
-  border-bottom: 2px solid var(--ink-black);
+  border-bottom: 1.5px solid var(--ink-black);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -46,15 +46,21 @@
   position: relative;
 }
 
-.topbar::after {
-  content: "";
+.year-progress-track {
   position: absolute;
   left: 0;
   right: 0;
   bottom: -4px;
-  height: 1px;
-  background: var(--ink-line);
+  height: 2px;
+  background: var(--ink-tint);
   pointer-events: none;
+  z-index: 2;
+}
+
+.year-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--ink-black);
 }
 
 .topbar-left {
@@ -172,11 +178,23 @@
   font-family: var(--font-serif);
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
+}
+
+.nav-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.nav-tab-label {
+  line-height: 1;
 }
 
 .nav-tab:last-child {
@@ -365,6 +383,20 @@
   justify-content: space-between;
 }
 
+.hero-lunar-group {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.moon-phase-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 5px;
+  flex-shrink: 0;
+}
+
 .hero-lunar {
   font-family: var(--font-serif);
   font-size: 17px;
@@ -373,9 +405,10 @@
   white-space: nowrap;
 }
 
+/* Engraved East-Asian double-framed ink chop seal */
 .hero-seal {
   display: inline-block;
-  background: var(--ink-dark);
+  background: var(--ink-black);
   color: var(--ink-paper);
   font-family: var(--font-serif);
   font-size: 12px;
@@ -383,6 +416,9 @@
   padding: 1px 6px;
   letter-spacing: 0.06em;
   white-space: nowrap;
+  outline: 1px solid var(--ink-black);
+  outline-offset: 1px;
+  margin-right: 2px;
 }
 
 /* Band 3: Fixed 6-Row Month Calendar Grid with Weekend & Holiday Shading */
@@ -501,9 +537,21 @@
   font-weight: 700;
 }
 
+/* Letterpress double-framed Today anchor */
 .cal-cell.today {
   background: var(--ink-black);
   color: var(--ink-paper);
+}
+
+.cal-cell.today::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  bottom: 2px;
+  left: 2px;
+  border: 1px solid var(--ink-paper);
+  pointer-events: none;
 }
 
 .cal-cell.today .cal-cell-num,

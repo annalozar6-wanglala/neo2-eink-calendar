@@ -1,5 +1,6 @@
 import { getDayLunarInfo, pad2 } from '../core/lunar.js';
 import { renderEinkCanvas } from '../core/eink-dither.js';
+import { createMoonPhaseSvg, getMoonPhaseInfo } from '../components/weather-icons.js';
 import { getDailyQuote, OFFLINE_QUOTES } from '../data/quotes-offline.js';
 import { getDailyGalleryItem, OFFLINE_GALLERY } from '../data/gallery-offline.js';
 
@@ -181,8 +182,15 @@ export function renderGalleryView(container, ctx) {
     })
   );
 
+  const moonInfo = getMoonPhaseInfo(lunar.lunarDay);
   const frame = h('div', { className: 'gallery-frame' }, [
-    h('div', { className: 'gallery-art-mat' }, [artStage]),
+    h('div', { className: 'gallery-art-mat' }, [
+      h('span', { className: 'gallery-corner gallery-corner-tl', 'aria-hidden': 'true' }),
+      h('span', { className: 'gallery-corner gallery-corner-tr', 'aria-hidden': 'true' }),
+      h('span', { className: 'gallery-corner gallery-corner-bl', 'aria-hidden': 'true' }),
+      h('span', { className: 'gallery-corner gallery-corner-br', 'aria-hidden': 'true' }),
+      artStage
+    ]),
     h('div', { className: 'gallery-caption-bar' }, [
       h('div', { className: 'gallery-art-meta' }, [
         h('span', { className: 'gallery-art-index tabular-nums', textContent: `${pad2(artIdx + 1)}/${pad2(playlist.length)}` }),
@@ -198,7 +206,13 @@ export function renderGalleryView(container, ctx) {
       h('span', { className: 'gallery-day-giant tabular-nums', textContent: `${m}.${d}` }),
       h('div', { className: 'gallery-date-meta' }, [
         h('div', { textContent: `${y} · ${lunar.weekdayCn}` }),
-        h('div', { textContent: `${lunar.gzYear}${lunar.zodiac}年 ${lunar.lunarFullCn}` })
+        h('div', { className: 'gallery-lunar-moon-row' }, [
+          h('span', { textContent: `${lunar.gzYear}${lunar.zodiac}年 ${lunar.lunarFullCn}` }),
+          h('span', { className: 'gallery-moon-pill', title: `月相：${moonInfo.name}` }, [
+            createMoonPhaseSvg(lunar.lunarDay, 14),
+            h('span', { className: 'gallery-moon-name', textContent: moonInfo.name })
+          ])
+        ])
       ])
     ]),
     h('div', { className: 'gallery-quote-block' }, [
