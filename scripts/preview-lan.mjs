@@ -255,11 +255,16 @@ async function fetchDailyGalleryList(force = false) {
     }
   }
 
-  const candidatePaths = [`editions/${todayStr}/manifest.json`, 'daily.json'];
-  for (const relPath of candidatePaths) {
-    for (const base of DAILY_EDITION_BASES) {
+  const refs = [`daily-${todayStr}`, 'daily-edition'];
+  const prefixes = [
+    'https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@',
+    'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@'
+  ];
+  for (const ref of refs) {
+    for (const prefix of prefixes) {
+      const base = `${prefix}${ref}/`;
       try {
-        const res = await fetchWithTimeout(base + relPath, 4000);
+        const res = await fetchWithTimeout(`${base}daily.json`, 8000);
         if (!res.ok) continue;
         const manifest = await res.json();
         if (manifest && Array.isArray(manifest.items) && manifest.items.length > 0) {
@@ -267,16 +272,14 @@ async function fetchDailyGalleryList(force = false) {
             .map((it, idx) => {
               const rel = String(it.imagePath || '').replace(/^\/+/, '');
               const target = rel ? `${base}${rel}` : it.imageUrl;
-              if (!target) return null;
+              if (!target && !it.imageDataUrl) return null;
               return {
                 ...it,
                 id: it.id || `ai-${idx}`,
                 isAiEdition: true,
                 fit: it.fit || 'cover',
-                imageUrl: `/api/preview/image?url=${encodeURIComponent(target)}`,
-                fallbackImageUrls: rel
-                  ? DAILY_EDITION_BASES.slice(0, 3).map((b) => `${b}${rel}`)
-                  : [target]
+                imageUrl: target ? `/api/preview/image?url=${encodeURIComponent(target)}` : '',
+                fallbackImageUrls: rel ? prefixes.map((p) => `${p}${ref}/${rel}`) : (target ? [target] : [])
               };
             })
             .filter(Boolean);

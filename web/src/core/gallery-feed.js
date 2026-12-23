@@ -1,10 +1,9 @@
 const GALLERY_CACHE_KEY = 'neo2_daily_gallery_v2';
 const GALLERY_TTL_MS = 30 * 60 * 1000;
-const GALLERY_TIMEOUT_MS = 14000;
-const CDN_DAILY_BASES = [
-  'https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
-  'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
-  'https://gcore.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/'
+const GALLERY_TIMEOUT_MS = 28000;
+const CDN_REPO_PREFIXES = [
+  'https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@',
+  'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@'
 ];
 
 export function pushGalleryDiag(msg) {
@@ -135,17 +134,17 @@ export class DailyGalleryService {
     if (this._destroyed || isFileProtocol()) {
       return null;
     }
-    const paths = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
-      ? [`editions/${dateStr}/manifest.json`, 'daily.json']
-      : ['daily.json'];
+    const refs = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+      ? [`daily-${dateStr}`, 'daily-edition']
+      : ['daily-edition'];
 
-    for (let p = 0; p < paths.length; p += 1) {
-      for (let b = 0; b < CDN_DAILY_BASES.length; b += 1) {
-        const base = CDN_DAILY_BASES[b];
+    for (let r = 0; r < refs.length; r += 1) {
+      for (let b = 0; b < CDN_REPO_PREFIXES.length; b += 1) {
+        const base = `${CDN_REPO_PREFIXES[b]}${refs[r]}/`;
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 12000) : null;
         try {
-          const res = await this._fetch(base + paths[p], { signal: ctrl ? ctrl.signal : undefined });
+          const res = await this._fetch(`${base}daily.json`, { signal: ctrl ? ctrl.signal : undefined });
           if (!res || !res.ok) continue;
           const manifest = await res.json();
           if (manifest && Array.isArray(manifest.items) && manifest.items.length > 0) {
@@ -153,14 +152,14 @@ export class DailyGalleryService {
               .map((it, idx) => {
                 const rel = String(it.imagePath || '').replace(/^\/+/, '');
                 const src = rel ? `${base}${rel}` : it.imageUrl;
-                if (!src) return null;
+                if (!src && !it.imageDataUrl) return null;
                 return {
                   ...it,
                   id: it.id || `ai-cdn-${idx}`,
                   isAiEdition: true,
                   fit: it.fit || 'cover',
-                  imageUrl: src,
-                  fallbackImageUrls: rel ? CDN_DAILY_BASES.map((m) => `${m}${rel}`) : [src],
+                  imageUrl: src || '',
+                  fallbackImageUrls: rel ? CDN_REPO_PREFIXES.map((p) => `${p}${refs[r]}/${rel}`) : (src ? [src] : []),
                   crossOrigin: true
                 };
               })

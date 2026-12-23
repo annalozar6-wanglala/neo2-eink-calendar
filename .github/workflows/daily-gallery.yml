@@ -102,7 +102,7 @@ jobs:
         run: |
           node main-repo/scripts/generate-daily-gallery.mjs
 
-      - name: Publish to orphan daily-edition branch
+      - name: Publish to daily-edition branch & immutable daily tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -112,16 +112,20 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           TODAY_DATE=$(node -e "console.log(JSON.parse(require('fs').readFileSync('daily.json','utf8')).date)")
+          TAG_NAME="daily-${TODAY_DATE}"
           git commit -m "chore(gallery): publish AI daily edition ${TODAY_DATE}"
+          git tag -f "${TAG_NAME}"
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push --force origin daily-edition:daily-edition
+          git push --force origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}"
           echo "PUBLISHED_DATE=${TODAY_DATE}" >> "$GITHUB_ENV"
+          echo "PUBLISHED_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
 
       - name: Purge jsDelivr CDN cache for immediate refresh
         continue-on-error: true
         run: |
+          curl -fsS --max-time 8 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@${PUBLISHED_TAG}/daily.json" || true
           curl -fsS --max-time 8 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@daily-edition/daily.json" || true
-          curl -fsS --max-time 8 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@daily-edition/editions/${PUBLISHED_DATE}/manifest.json" || true
 
       - name: Write Edition Summary
         run: |

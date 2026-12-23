@@ -9,8 +9,8 @@ import sys
 from PIL import Image, ImageOps
 
 
-TARGET_W = 720
-TARGET_H = 588
+TARGET_W = 660
+TARGET_H = 540
 
 
 def optimize_eink_art(src_path: str, dst_path: str) -> None:
@@ -18,7 +18,7 @@ def optimize_eink_art(src_path: str, dst_path: str) -> None:
         img = ImageOps.exif_transpose(raw).convert("RGB")
         gray = ImageOps.grayscale(img)
 
-        # Center-crop & high-quality resize to exact Neo 2 gallery canvas ratio (11:9 -> 720x588)
+        # Center-crop & high-quality resize to exact Neo 2 gallery canvas pixels (660x540)
         fitted = ImageOps.fit(
             gray,
             (TARGET_W, TARGET_H),
@@ -33,7 +33,7 @@ def optimize_eink_art(src_path: str, dst_path: str) -> None:
         if dst_path.lower().endswith(".png"):
             cleaned.save(dst_path, format="PNG", optimize=True)
         else:
-            cleaned.save(dst_path, format="JPEG", quality=82, optimize=True)
+            cleaned.save(dst_path, format="JPEG", quality=78, optimize=True)
 
 
 if __name__ == "__main__":

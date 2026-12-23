@@ -45,9 +45,9 @@ public class NativeFeedProxy {
     private static final long NEWS_CACHE_TTL_MS = 15 * 60 * 1000L;
     private static final long GALLERY_CACHE_TTL_MS = 30 * 60 * 1000L;
     private static final int FEED_TIMEOUT_MS = 4500;
-    private static final int GALLERY_MANIFEST_TIMEOUT_MS = 12000;
+    private static final int GALLERY_MANIFEST_TIMEOUT_MS = 25000;
     private static final int OVERSEAS_TIMEOUT_MS = 2200;
-    private static final int IMAGE_TIMEOUT_MS = 20000;
+    private static final int IMAGE_TIMEOUT_MS = 25000;
     private static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_FEED_BYTES = 3 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 3;
@@ -69,11 +69,10 @@ public class NativeFeedProxy {
             )
     );
 
-    private static final String[] DAILY_EDITION_BASES = new String[]{
-            "https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/",
-            "https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/",
-            "https://gcore.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/",
-            "https://raw.githubusercontent.com/annalozar6-wanglala/neo2-eink-calendar/daily-edition/"
+    private static final String REPO_SLUG = "annalozar6-wanglala/neo2-eink-calendar";
+    private static final String[] DAILY_CDN_HOSTS = new String[]{
+            "https://cdn.jsdelivr.net/gh/" + REPO_SLUG + "@",
+            "https://fastly.jsdelivr.net/gh/" + REPO_SLUG + "@"
     };
 
     private static final Pattern AI_KEYWORDS_RE = Pattern.compile(
@@ -436,24 +435,29 @@ public class NativeFeedProxy {
     }
 
     private String fetchDailyGalleryList(String todayDate) throws Exception {
-        // 1. Primary: Date-addressed AI Daily Edition (zero CDN branch-cache staleness)
-        String[] candidatePaths = new String[]{
-                "editions/" + todayDate + "/manifest.json",
-                "daily.json"
+        // Use immutable @daily-YYYY-MM-DD Git tag first so jsDelivr NEVER serves stale 12-hour @branch SHA caches!
+        String yesterdayDate = getShanghaiDateOffsetString(-1);
+        String[] refs = new String[]{
+                "daily-" + todayDate,
+                "daily-" + yesterdayDate,
+                "daily-edition"
         };
 
-        for (String relPath : candidatePaths) {
-            for (String base : DAILY_EDITION_BASES) {
-                int timeout = base.contains("raw.githubusercontent.com") ? OVERSEAS_TIMEOUT_MS : GALLERY_MANIFEST_TIMEOUT_MS;
+        for (String ref : refs) {
+            for (String hostPrefix : DAILY_CDN_HOSTS) {
+                String base = hostPrefix + ref + "/";
                 long t0 = System.currentTimeMillis();
-                String raw = fetchTextSafe(base + relPath, timeout);
+                String raw = fetchTextSafe(base + "daily.json", GALLERY_MANIFEST_TIMEOUT_MS);
                 if (raw.isEmpty()) {
-                    recordDiag("GALLERY MISS " + hostOf(base) + " " + relPath + " " + (System.currentTimeMillis() - t0) + "ms");
+                    recordDiag("GALLERY MISS " + hostOf(base) + " @" + ref + " " + (System.currentTimeMillis() - t0) + "ms");
                     continue;
                 }
                 JSONArray parsedItems = parseDailyEditionManifest(raw, base);
                 if (parsedItems.length() > 0) {
-                    recordDiag("GALLERY OK " + parsedItems.length() + " items via " + hostOf(base) + " (" + raw.length() + "B, " + (System.currentTimeMillis() - t0) + "ms)");
+                    boolean hasInline = parsedItems.optJSONObject(0) != null
+                            && !parsedItems.optJSONObject(0).optString("imageDataUrl", "").isEmpty();
+                    recordDiag("GALLERY OK " + parsedItems.length() + " items @" + ref + " via " + hostOf(base)
+                            + " (" + raw.length() + "B, inline=" + hasInline + ", " + (System.currentTimeMillis() - t0) + "ms)");
                     JSONObject payload = new JSONObject();
                     payload.put("updatedAt", formatIsoNowUtc());
                     payload.put("date", todayDate);
@@ -464,7 +468,21 @@ public class NativeFeedProxy {
             }
         }
 
-        // No published AI edition yet: return empty list so Web UI displays built-in curated museum & offline prints
+        // Last-resort raw GitHub fallback
+        String rawBase = "https://raw.githubusercontent.com/" + REPO_SLUG + "/daily-edition/";
+        String raw = fetchTextSafe(rawBase + "daily.json", OVERSEAS_TIMEOUT_MS);
+        if (!raw.isEmpty()) {
+            JSONArray parsedItems = parseDailyEditionManifest(raw, rawBase);
+            if (parsedItems.length() > 0) {
+                JSONObject payload = new JSONObject();
+                payload.put("updatedAt", formatIsoNowUtc());
+                payload.put("date", todayDate);
+                payload.put("source", "ai-daily-edition");
+                payload.put("items", parsedItems);
+                return payload.toString();
+            }
+        }
+
         JSONObject empty = new JSONObject();
         empty.put("updatedAt", formatIsoNowUtc());
         empty.put("date", todayDate);
@@ -537,7 +555,14 @@ public class NativeFeedProxy {
     }
 
     private static String getShanghaiDateString() {
+        return getShanghaiDateOffsetString(0);
+    }
+
+    private static String getShanghaiDateOffsetString(int dayOffset) {
         Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"));
+        if (dayOffset != 0) {
+            cal.add(Calendar.DAY_OF_MONTH, dayOffset);
+        }
         return String.format(
                 Locale.US,
                 "%04d-%02d-%02d",
