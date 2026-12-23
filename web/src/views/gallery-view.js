@@ -2,8 +2,7 @@ import { getDayLunarInfo } from '../core/lunar.js';
 import { renderEinkCanvas } from '../core/eink-dither.js';
 import { createMoonPhaseSvg, getMoonPhaseInfo } from '../components/weather-icons.js';
 import { getDailyQuote, OFFLINE_QUOTES } from '../data/quotes-offline.js';
-import { getDailyGalleryItem, OFFLINE_GALLERY } from '../data/gallery-offline.js';
-import { buildCuratedGalleryItems } from '../data/gallery-curated.js';
+import { getDailyGalleryItem } from '../data/gallery-offline.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -71,6 +70,46 @@ function buildArtSvg(art) {
   return svg;
 }
 
+function buildCandidateAttempts(item) {
+  const urls = [];
+  const pushUnique = (u) => {
+    const clean = String(u || '').trim();
+    if (clean && !urls.includes(clean)) urls.push(clean);
+  };
+  pushUnique(item.imageUrl);
+  if (Array.isArray(item.fallbackImageUrls)) {
+    item.fallbackImageUrls.forEach(pushUnique);
+  }
+  // If imageUrl is a /api/preview/image?url=... proxy URL, also add the decoded direct URL as fallback
+  if (typeof item.imageUrl === 'string' && item.imageUrl.includes('/api/preview/image?url=')) {
+    try {
+      const encoded = item.imageUrl.split('/api/preview/image?url=')[1];
+      const decoded = decodeURIComponent(encoded);
+      pushUnique(decoded);
+      if (decoded.includes('cdn.jsdelivr.net/')) {
+        pushUnique(decoded.replace('cdn.jsdelivr.net/', 'fastly.jsdelivr.net/'));
+        pushUnique(decoded.replace('cdn.jsdelivr.net/', 'gcore.jsdelivr.net/'));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const attempts = [];
+  // Pass 1: same-origin or CORS-enabled (supports 16-level / Atkinson pixel canvas processing)
+  urls.forEach((url) => {
+    const isExternal = /^https?:\/\//i.test(url);
+    attempts.push({ url, useCors: isExternal || Boolean(item.crossOrigin), directImg: false });
+  });
+  // Pass 2: plain <img> without CORS header (CSS grayscale oil fallback if Android WebView blocks CORS canvas)
+  urls.forEach((url) => {
+    if (/^https?:\/\//i.test(url)) {
+      attempts.push({ url, useCors: false, directImg: true });
+    }
+  });
+  return attempts;
+}
+
 function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
   const canvas = document.createElement('canvas');
   canvas.width = 660;
@@ -78,33 +117,48 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
   canvas.className = 'gallery-eink-canvas';
   canvas.setAttribute('aria-label', item.title || '每日画报');
 
-  // Show crisp offline 300 PPI woodblock print immediately (zero blank flash while loading or offline)
+  // Show the single crisp offline 300 PPI print immediately (zero blank flash while loading or offline)
   stage.appendChild(buildArtSvg(fallbackArt));
 
-  const img = new Image();
-  if (item.crossOrigin) {
-    img.crossOrigin = 'anonymous';
-  }
-  img.onload = () => {
-    if (!stage.isConnected) return;
-    stage.textContent = '';
-    const ok = renderEinkCanvas(img, canvas, ditherMode, { fit: item.fit || 'contain' });
-    if (ok) {
-      stage.appendChild(canvas);
-    } else {
+  const attempts = buildCandidateAttempts(item);
+  if (attempts.length === 0) return;
+
+  const tryAttempt = (idx) => {
+    if (!stage.isConnected || idx >= attempts.length) return;
+    const { url, useCors, directImg } = attempts[idx];
+    const img = new Image();
+    if (useCors) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      if (!stage.isConnected) return;
+      stage.textContent = '';
+      if (!directImg) {
+        const ok = renderEinkCanvas(img, canvas, ditherMode, { fit: item.fit || 'cover' });
+        if (ok) {
+          stage.appendChild(canvas);
+          return;
+        }
+      }
       const fallbackImg = document.createElement('img');
-      fallbackImg.src = item.imageUrl;
+      fallbackImg.src = url;
       fallbackImg.alt = item.title || '每日画报';
       fallbackImg.className = 'gallery-fallback-img';
       stage.appendChild(fallbackImg);
-    }
+    };
+    img.onerror = () => {
+      if (!stage.isConnected) return;
+      if (idx + 1 < attempts.length) {
+        tryAttempt(idx + 1);
+      } else {
+        stage.textContent = '';
+        stage.appendChild(buildArtSvg(fallbackArt));
+      }
+    };
+    img.src = url;
   };
-  img.onerror = () => {
-    if (!stage.isConnected) return;
-    stage.textContent = '';
-    stage.appendChild(buildArtSvg(fallbackArt));
-  };
-  img.src = item.imageUrl;
+
+  tryAttempt(0);
 }
 
 function dayOfYearIndex(dateStr) {
@@ -136,22 +190,19 @@ export function renderGalleryView(container, ctx) {
   const aiLive = (galleryFeed && Array.isArray(galleryFeed.items) ? galleryFeed.items : [])
     .filter((it) => it && it.imageUrl)
     .map((it) => ({ kind: 'live', ...it }));
-  const curatedLive = buildCuratedGalleryItems();
-  const defaultLocal = getDailyGalleryItem(todayDateStr);
+  const singleOfflinePrint = getDailyGalleryItem(todayDateStr);
 
-  // Priority: 1. Today's AI Daily Editions (with contextual quotes) -> 2. Curated museum woodblock/ink -> 3. Offline 300 PPI vectors
+  // Clean focused playlist: ONLY today's AI artwork(s) + 1 single offline 300 PPI print
   const playlist = [
     ...aiLive,
-    ...curatedLive.map((it) => ({ kind: 'live', ...it })),
-    ...OFFLINE_GALLERY.map((it) => ({ kind: 'local', ...it, credit: '馆藏版画' }))
+    { kind: 'local', ...singleOfflinePrint, credit: '离线版画' }
   ];
 
-  // When AI daily edition is available, open straight onto today's AI #1; otherwise rotate daily museum masterpieces
-  const baseIdx = aiLive.length > 0 ? 0 : (dayOfYearIndex(todayDateStr) % curatedLive.length);
-  const artIdx = ((baseIdx + galleryOffset) % playlist.length + playlist.length) % playlist.length;
+  const artIdx = ((galleryOffset % playlist.length) + playlist.length) % playlist.length;
   const activeItem = playlist[artIdx];
 
-  const effectiveDither = ditherMode || activeItem.recommendedDither || 'atkinson';
+  // Default to 16-level oil-painting grayscale for crisp tonal brushwork on Carta 1300
+  const effectiveDither = ditherMode || activeItem.recommendedDither || 'grayscale16';
 
   const defaultQuote = getDailyQuote(todayDateStr);
   const qBaseIdx = Math.max(0, OFFLINE_QUOTES.findIndex((item) => item.text === defaultQuote.text));
@@ -160,7 +211,7 @@ export function renderGalleryView(container, ctx) {
 
   const artStage = h('div', { className: 'gallery-art-stage' });
   if (activeItem.kind === 'live') {
-    mountLiveArtwork(artStage, activeItem, effectiveDither, defaultLocal);
+    mountLiveArtwork(artStage, activeItem, effectiveDither, singleOfflinePrint);
   } else {
     artStage.appendChild(buildArtSvg(activeItem));
   }
@@ -171,25 +222,27 @@ export function renderGalleryView(container, ctx) {
       h('button', {
         type: 'button',
         className: 'gallery-mode-btn',
-        textContent: effectiveDither === 'atkinson' ? '版画' : '水墨',
-        title: '切换 TRMNL 版画抖动 / 16阶水墨',
+        textContent: effectiveDither === 'atkinson' ? '版画' : '油画',
+        title: '切换 16阶油画灰阶 / 版画抖动',
         onClick: () => onToggleDitherMode(effectiveDither)
       })
     );
   }
-  controls.push(
-    h('button', {
-      type: 'button',
-      className: 'gallery-switch-btn',
-      textContent: '换一幅',
-      'aria-label': '切换下一幅画报',
-      onClick: () => onShiftGallery(1)
-    })
-  );
+  if (playlist.length > 1) {
+    controls.push(
+      h('button', {
+        type: 'button',
+        className: 'gallery-switch-btn',
+        textContent: '换一幅',
+        'aria-label': '切换下一幅画报',
+        onClick: () => onShiftGallery(1)
+      })
+    );
+  }
 
   const subLabel = activeItem.isAiEdition
-    ? (activeItem.styleLabel ? `AI ${activeItem.styleLabel}` : (activeItem.credit || 'AI 今日画报'))
-    : (activeItem.credit || '');
+    ? (activeItem.styleLabel ? `AI ${activeItem.styleLabel}` : 'AI 油画')
+    : (activeItem.credit || '离线版画');
 
   const moonInfo = getMoonPhaseInfo(lunar.lunarDay);
   const frame = h('div', { className: 'gallery-frame' }, [

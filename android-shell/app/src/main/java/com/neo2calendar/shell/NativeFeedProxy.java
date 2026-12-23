@@ -46,7 +46,7 @@ public class NativeFeedProxy {
     private static final long GALLERY_CACHE_TTL_MS = 30 * 60 * 1000L;
     private static final int FEED_TIMEOUT_MS = 4500;
     private static final int OVERSEAS_TIMEOUT_MS = 2200;
-    private static final int IMAGE_TIMEOUT_MS = 10000;
+    private static final int IMAGE_TIMEOUT_MS = 20000;
     private static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_FEED_BYTES = 2 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 3;
@@ -71,6 +71,7 @@ public class NativeFeedProxy {
     private static final String[] DAILY_EDITION_BASES = new String[]{
             "https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/",
             "https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/",
+            "https://gcore.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/",
             "https://raw.githubusercontent.com/annalozar6-wanglala/neo2-eink-calendar/daily-edition/"
     };
 
@@ -202,66 +203,95 @@ public class NativeFeedProxy {
         }
         CachedImage hit = imageLruCache.get(targetRaw);
         if (hit != null) {
-            Map<String, String> headers = new HashMap<>();
-            headers.put("Cache-Control", "public, max-age=86400");
-            return new WebResourceResponse(
-                    hit.mime,
-                    null,
-                    200,
-                    "OK",
-                    headers,
-                    new ByteArrayInputStream(hit.bytes)
-            );
+            return buildCachedImageResponse(hit);
         }
-        try {
-            String currentUrl = targetRaw;
-            for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-                HttpURLConnection conn = openGetConnection(currentUrl, IMAGE_TIMEOUT_MS);
-                try {
-                    int code = conn.getResponseCode();
-                    if (code >= 300 && code < 400) {
-                        String location = conn.getHeaderField("Location");
-                        if (location == null || location.trim().isEmpty()) {
-                            return textResponse(502, "Bad Gateway", "Empty redirect location");
+
+        List<String> candidates = buildImageMirrorCandidates(targetRaw);
+        int lastStatus = 502;
+        String lastReason = "Image proxy failed";
+
+        for (String startUrl : candidates) {
+            try {
+                String currentUrl = startUrl;
+                for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+                    HttpURLConnection conn = openGetConnection(currentUrl, IMAGE_TIMEOUT_MS);
+                    conn.setRequestProperty("Accept", "image/jpeg,image/png,image/webp,image/*;q=0.8");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    try {
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String location = conn.getHeaderField("Location");
+                            if (location == null || location.trim().isEmpty()) {
+                                lastStatus = 502;
+                                lastReason = "Empty redirect location";
+                                break;
+                            }
+                            URL resolved = new URL(new URL(currentUrl), location.trim());
+                            currentUrl = resolved.toString();
+                            if (!isAllowedImageUrl(currentUrl)) {
+                                return textResponse(403, "Forbidden", "Redirect host not allowed");
+                            }
+                            continue;
                         }
-                        URL resolved = new URL(new URL(currentUrl), location.trim());
-                        currentUrl = resolved.toString();
-                        if (!isAllowedImageUrl(currentUrl)) {
-                            return textResponse(403, "Forbidden", "Redirect host not allowed");
+                        if (code < 200 || code >= 300) {
+                            lastStatus = code;
+                            lastReason = "Upstream image error";
+                            break;
                         }
-                        continue;
+                        String ct = conn.getContentType();
+                        String mime = ct != null ? ct.split(";")[0].trim().toLowerCase(Locale.US) : "image/jpeg";
+                        if (!mime.startsWith("image/")) {
+                            mime = currentUrl.toLowerCase(Locale.US).endsWith(".png") ? "image/png" : "image/jpeg";
+                        }
+                        byte[] bytes = readBounded(conn.getInputStream(), MAX_IMAGE_BYTES);
+                        if (bytes == null) {
+                            return textResponse(413, "Payload Too Large", "Image too large");
+                        }
+                        if (bytes.length < 128) {
+                            lastStatus = 502;
+                            lastReason = "Truncated image";
+                            break;
+                        }
+                        CachedImage fresh = new CachedImage(mime, bytes);
+                        imageLruCache.put(targetRaw, fresh);
+                        return buildCachedImageResponse(fresh);
+                    } finally {
+                        conn.disconnect();
                     }
-                    if (code < 200 || code >= 300) {
-                        return textResponse(code, "Upstream Error", "Upstream image error");
-                    }
-                    String ct = conn.getContentType();
-                    String mime = ct != null ? ct.split(";")[0].trim().toLowerCase(Locale.US) : "image/jpeg";
-                    if (!mime.startsWith("image/")) {
-                        return textResponse(415, "Unsupported Media Type", "Unsupported media type");
-                    }
-                    byte[] bytes = readBounded(conn.getInputStream(), MAX_IMAGE_BYTES);
-                    if (bytes == null) {
-                        return textResponse(413, "Payload Too Large", "Image too large");
-                    }
-                    imageLruCache.put(targetRaw, new CachedImage(mime, bytes));
-                    Map<String, String> headers = new HashMap<>();
-                    headers.put("Cache-Control", "public, max-age=86400");
-                    return new WebResourceResponse(
-                            mime,
-                            null,
-                            200,
-                            "OK",
-                            headers,
-                            new ByteArrayInputStream(bytes)
-                    );
-                } finally {
-                    conn.disconnect();
                 }
+            } catch (Exception ignored) {
+                lastStatus = 502;
+                lastReason = "Image proxy failed";
             }
-            return textResponse(502, "Bad Gateway", "Too many redirects");
-        } catch (Exception e) {
-            return textResponse(502, "Bad Gateway", "Image proxy failed");
         }
+        return textResponse(lastStatus, "Upstream Error", lastReason);
+    }
+
+    private static WebResourceResponse buildCachedImageResponse(CachedImage img) {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "public, max-age=86400");
+        headers.put("Access-Control-Allow-Origin", "*");
+        return new WebResourceResponse(
+                img.mime,
+                null,
+                200,
+                "OK",
+                headers,
+                new ByteArrayInputStream(img.bytes)
+        );
+    }
+
+    public static List<String> buildImageMirrorCandidates(String rawUrl) {
+        List<String> list = new ArrayList<>();
+        list.add(rawUrl);
+        if (rawUrl.contains("cdn.jsdelivr.net/")) {
+            list.add(rawUrl.replace("cdn.jsdelivr.net/", "fastly.jsdelivr.net/"));
+            list.add(rawUrl.replace("cdn.jsdelivr.net/", "gcore.jsdelivr.net/"));
+        } else if (rawUrl.contains("fastly.jsdelivr.net/")) {
+            list.add(rawUrl.replace("fastly.jsdelivr.net/", "cdn.jsdelivr.net/"));
+            list.add(rawUrl.replace("fastly.jsdelivr.net/", "gcore.jsdelivr.net/"));
+        }
+        return list;
     }
 
     private String fetchAggregatedAiNews() throws Exception {
@@ -424,6 +454,11 @@ public class NativeFeedProxy {
                 entry.put("fit", it.optString("fit", "cover"));
                 entry.put("isAiEdition", true);
                 entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(resolvedUrl, "UTF-8"));
+                JSONArray fallbacks = new JSONArray();
+                for (String mirrorUrl : buildImageMirrorCandidates(resolvedUrl)) {
+                    fallbacks.put(mirrorUrl);
+                }
+                entry.put("fallbackImageUrls", fallbacks);
 
                 JSONObject quote = it.optJSONObject("quote");
                 if (quote != null && !quote.optString("text", "").trim().isEmpty()) {

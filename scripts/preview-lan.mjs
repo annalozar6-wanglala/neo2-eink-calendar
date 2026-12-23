@@ -41,6 +41,7 @@ const ALLOWED_IMAGE_HOSTS = new Set([
 const DAILY_EDITION_BASES = [
   'https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
   'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
+  'https://gcore.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
   'https://raw.githubusercontent.com/annalozar6-wanglala/neo2-eink-calendar/daily-edition/'
 ];
 
@@ -272,7 +273,10 @@ async function fetchDailyGalleryList(force = false) {
                 id: it.id || `ai-${idx}`,
                 isAiEdition: true,
                 fit: it.fit || 'cover',
-                imageUrl: `/api/preview/image?url=${encodeURIComponent(target)}`
+                imageUrl: `/api/preview/image?url=${encodeURIComponent(target)}`,
+                fallbackImageUrls: rel
+                  ? DAILY_EDITION_BASES.slice(0, 3).map((b) => `${b}${rel}`)
+                  : [target]
               };
             })
             .filter(Boolean);

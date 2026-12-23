@@ -86,5 +86,16 @@ public class NativeFeedProxyTest {
         assertTrue(item.getBoolean("isAiEdition"));
         assertTrue(item.getString("imageUrl").startsWith("/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net"));
         assertEquals("冬日江城晴冷，正宜温茶半盏。", item.getJSONObject("quote").getString("text"));
+        assertTrue(item.getJSONArray("fallbackImageUrls").length() >= 3);
+    }
+
+    @Test
+    public void buildImageMirrorCandidatesExpandsJsDelivrMirrors() {
+        List<String> urls = NativeFeedProxy.buildImageMirrorCandidates(
+                "https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/editions/2026-12-23/art-1.jpg"
+        );
+        assertEquals(3, urls.size());
+        assertTrue(urls.get(1).contains("fastly.jsdelivr.net/"));
+        assertTrue(urls.get(2).contains("gcore.jsdelivr.net/"));
     }
 }

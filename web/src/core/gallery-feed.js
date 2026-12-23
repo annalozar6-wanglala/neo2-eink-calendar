@@ -3,7 +3,8 @@ const GALLERY_TTL_MS = 30 * 60 * 1000;
 const GALLERY_TIMEOUT_MS = 10000;
 const CDN_DAILY_BASES = [
   'https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
-  'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/'
+  'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
+  'https://gcore.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/'
 ];
 
 function isFileProtocol() {
@@ -137,6 +138,7 @@ export class DailyGalleryService {
                   isAiEdition: true,
                   fit: it.fit || 'cover',
                   imageUrl: src,
+                  fallbackImageUrls: rel ? CDN_DAILY_BASES.map((m) => `${m}${rel}`) : [src],
                   crossOrigin: true
                 };
               })

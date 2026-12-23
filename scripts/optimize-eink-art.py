@@ -2,9 +2,8 @@
 """
 Post-process AI-generated artwork for Neo 2 300 PPI E-Ink Gallery (11:9 / 990x810).
 - Center-crops cleanly to exact 990x810 aspect ratio (matching Neo 2's 660x540 stage)
-- Converts to crisp 8-bit grayscale
-- Gently cleans near-white background haze (>= 240) to pure #FFFFFF paper white
-- Saves optimized compact PNG (~100-250 KB) for fast loading over Neo 2 Wi-Fi
+- Converts to silky 8-bit grayscale with gentle E-Ink bright-tone lift (ideal for oil paintings & ink art)
+- Saves compact optimized grayscale JPEG (~75-120 KB, 4-5x faster over Neo 2 Wi-Fi than raw PNG)
 """
 import sys
 from PIL import Image, ImageOps
@@ -27,10 +26,15 @@ def optimize_eink_art(src_path: str, dst_path: str) -> None:
             centering=(0.5, 0.5),
         )
 
-        # Subtle highlight clean-up: snap faint paper gray (>= 242) to spotless #FFFFFF
-        lut = [255 if v >= 242 else (0 if v <= 14 else v) for v in range(256)]
-        cleaned = fitted.point(lut)
-        cleaned.save(dst_path, format="PNG", optimize=True)
+        # Gentle tonal normalization + mild bright lift so oil brushstrokes stay luminous on reflective e-paper
+        leveled = ImageOps.autocontrast(fitted, cutoff=1)
+        lut = [min(255, int(round(((v / 255.0) ** (1.0 / 1.16)) * 255.0))) for v in range(256)]
+        lifted = leveled.point(lut)
+
+        if dst_path.lower().endswith(".png"):
+            lifted.save(dst_path, format="PNG", optimize=True)
+        else:
+            lifted.save(dst_path, format="JPEG", quality=88, optimize=True)
 
 
 if __name__ == "__main__":

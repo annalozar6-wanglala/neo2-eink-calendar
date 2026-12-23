@@ -134,8 +134,19 @@ describe('eink-dither.js & news.js', () => {
 
     expect(root.querySelector('.gallery-art-title')?.textContent).toBe('冬晴残荷');
     expect(root.querySelector('.gallery-art-sub')?.textContent).toBe('AI 极简水墨');
-    expect(root.querySelector('.gallery-mode-btn')?.textContent).toBe('水墨');
+    expect(root.querySelector('.gallery-mode-btn')?.textContent).toBe('油画');
     expect(root.querySelector('.gallery-quote-text')?.textContent).toBe('「江城冬晴微冷，窗边一盏清茶足以安顿今日。」');
     expect(root.querySelector('.gallery-quote-author')?.textContent).toBe('—— 今日短札 · 武汉 · 冬月十五');
+
+    // Cycling offset=1 should show ONLY the 1 offline fallback print (no 12 extra museum prints)
+    renderGalleryView(root, {
+      todayDateStr: '2026-12-23',
+      galleryOffset: 1,
+      ditherMode: null,
+      galleryFeed: snap,
+      onShiftGallery: () => {},
+      onToggleDitherMode: () => {}
+    });
+    expect(root.querySelector('.gallery-art-sub')?.textContent).toBe('离线版画');
   });
 });

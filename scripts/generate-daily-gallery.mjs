@@ -33,6 +33,20 @@ const WUHAN_COORDS = {
 };
 
 const STYLE_CATALOG = {
+  oil_landscape: {
+    id: 'oil_landscape',
+    label: '油画',
+    dither: 'grayscale16',
+    artDirection:
+      'Museum-grade monochrome chiaroscuro oil painting landscape on textured canvas (inspired by Camille Corot, Andrew Wyeth, and Wu Guanzhong tonal oil paintings). Expressive visible impasto oil brushstrokes, rich luminous silver-white sky and soft highlights, velvety 16-level grayscale midtones, balanced high-key lighting with zero crushed muddy dark blocks, poetic seasonal atmosphere.'
+  },
+  oil_still: {
+    id: 'oil_still',
+    label: '油画',
+    dither: 'grayscale16',
+    artDirection:
+      'Intimate classic monochrome oil painting still life or quiet window vignette (inspired by Giorgio Morandi and Nordic chiaroscuro oil paintings). Tactile visible oil brush texture, luminous soft window daylight, rich bright whites and silky mid-grays tailored for 16-level E-Ink display, calm uncluttered composition, never murky or pitch-black.'
+  },
   woodcut: {
     id: 'woodcut',
     label: '黑白木刻',
@@ -63,7 +77,7 @@ const STYLE_CATALOG = {
   }
 };
 
-const STYLE_ORDER = ['sumie', 'woodcut', 'pen_ink', 'swiss_poster'];
+const STYLE_ORDER = ['oil_landscape', 'oil_still', 'sumie', 'woodcut', 'pen_ink', 'swiss_poster'];
 
 const DEFAULT_GEMINI_IMAGE_MODELS = [
   'gemini-3.1-flash-image',
@@ -188,41 +202,29 @@ async function fetchTopAiHeadlines() {
   return titles;
 }
 
-export function selectDailyStyles(ctx, count = 2, styleOverride = 'auto') {
+export function selectDailyStyles(ctx, count = 2, styleOverride = 'oil_painting') {
   const safeCount = Math.max(1, Math.min(3, Number(count) || 2));
-  if (styleOverride && styleOverride !== 'auto' && STYLE_CATALOG[styleOverride]) {
-    const rest = STYLE_ORDER.filter((s) => s !== styleOverride);
-    return [styleOverride, ...rest].slice(0, safeCount);
+  const mode = (styleOverride || 'oil_painting').trim();
+
+  // Default: Oil painting gallery (Edition 1 = atmospheric oil landscape, Edition 2 = intimate oil still-life)
+  if (mode === 'oil_painting') {
+    const oilOrder = ctx.dayOfYear % 2 === 0
+      ? ['oil_landscape', 'oil_still', 'sumie']
+      : ['oil_still', 'oil_landscape', 'sumie'];
+    return oilOrder.slice(0, safeCount);
   }
 
-  const scores = { sumie: 10, woodcut: 10, pen_ink: 10, swiss_poster: 10 };
+  if (mode !== 'auto' && STYLE_CATALOG[mode]) {
+    const rest = STYLE_ORDER.filter((s) => s !== mode);
+    return [mode, ...rest].slice(0, safeCount);
+  }
+
+  // Auto mix mode (starts with oil painting + contextual secondary style)
+  const secondaryPool = ['sumie', 'woodcut', 'pen_ink', 'swiss_poster'];
   const weatherLabel = ctx.weather?.label || '';
   const isWet = /(雨|雪|雾|阴|霜)/.test(weatherLabel);
-  const isClear = /(晴|少云)/.test(weatherLabel);
-  const isFullMoon = ctx.moonPhase === '望月' || ctx.moonPhase === '朔月';
-
-  if (isWet || isFullMoon || ctx.lunar.jieQi || (ctx.lunar.festivals && ctx.lunar.festivals.length > 0)) {
-    scores.sumie += 8;
-  }
-  if (isClear || ctx.holidayStatus.kind === 'holiday' || ctx.isWeekend) {
-    scores.woodcut += 7;
-  }
-  if (!ctx.isWeekend && ctx.holidayStatus.kind !== 'holiday') {
-    scores.pen_ink += 6;
-  }
-  if (ctx.weekdayIndex === 1 || ctx.d === 1 || ctx.holidayStatus.kind === 'workday') {
-    scores.swiss_poster += 6;
-  }
-
-  // Gentle day-of-year rotation so consecutive days naturally mix and stay fresh
-  const primaryRotate = STYLE_ORDER[ctx.dayOfYear % STYLE_ORDER.length];
-  const secondaryRotate = STYLE_ORDER[(ctx.dayOfYear + 2) % STYLE_ORDER.length];
-  scores[primaryRotate] += 5;
-  scores[secondaryRotate] += 3;
-
-  return [...STYLE_ORDER]
-    .sort((a, b) => scores[b] - scores[a])
-    .slice(0, safeCount);
+  const pickSecond = isWet ? 'sumie' : secondaryPool[ctx.dayOfYear % secondaryPool.length];
+  return ['oil_landscape', pickSecond, 'oil_still'].slice(0, safeCount);
 }
 
 function buildEditorialMessages(ctx, selectedStyleIds) {
@@ -244,11 +246,11 @@ function buildEditorialMessages(ctx, selectedStyleIds) {
     '3. title 必须 4–8 个汉字，凝练如画册题签（例：《冬晴残荷》《雨窗温茶》《江风归鸟》）。',
     '4. moodTag 必须 6–10 个汉字，自然融入城市/天气/节令（例："武汉冬晴 · 望月"、"雨后微寒 · 周五"）。',
     '',
-    '【墨水屏生图提示词铁律（imagePrompt 必须用英文）】',
-    '1. 必须围绕今日真实上下文（武汉天气、季节/节气、月相、周末或工作日情绪）构思具体、有呼吸感的单主体静物、小景或意象，不要堆砌杂乱元素。',
-    '2. 画面必须强制指定：pure solid white #FFFFFF paper background, high-contrast crisp black ink only, 45%-60% generous clean white negative space, centered balanced 5:4 horizontal composition with comfortable white margins.',
-    '3. 画面严禁出现任何文字、汉字、英文字母、数字、印章文字、签名、画框、黑底或脏灰照片质感：explicitly specify "no text, no calligraphy, no letters, no numbers, no seal stamp, no border, no frame, no watermark, no muddy dark gray background".',
-    '4. 如果有两篇，两篇的主题意象和视觉风格必须明显区隔。'
+    '【墨水屏油画与画稿提示词铁律（imagePrompt 必须用英文）】',
+    '1. 必须围绕今日真实上下文（武汉天气、季节/节气、月相、周末或工作日情绪）构思具体、有呼吸感的油画风景或案头静物意象，不要堆砌杂乱元素。',
+    '2. 若为油画风格（oil_landscape / oil_still）：强调 luminous chiaroscuro monochrome oil painting, rich visible impasto canvas brushstrokes, bright sunlit/silver-gray highlights and airy atmospheric lighting tailored for 16-level E-Ink display, balanced tonal contrast without heavy pitch-black shadows；若为版画/水墨/线描风格：强调 pure white #FFFFFF background and crisp black ink.',
+    '3. 画面严禁出现任何文字、汉字、英文字母、数字、签名、画框或水印：explicitly specify "no text, no calligraphy, no letters, no numbers, no signature, no border, no frame, no watermark".',
+    '4. 如果有两篇，两篇的主题意象（如一幅江城远景油画 + 一幅室内窗边静物油画）必须明显区隔。'
   ].join('\n');
 
   const holidayDesc =
@@ -565,10 +567,12 @@ async function generateGeminiImage(finalPrompt) {
   throw new Error(`Gemini image models failed:\n- ${errors.join('\n- ')}`);
 }
 
-async function generateDailyArtwork(promptText) {
-  const finalPrompt =
-    `${promptText.trim()} ` +
-    'Strict technical constraints: pure solid white #FFFFFF background, crisp monochrome black ink artwork for 300 PPI e-paper display, clean generous white margins, absolutely no text, no letters, no characters, no numbers, no watermark, no border, no frame.';
+async function generateDailyArtwork(promptText, styleId = 'oil_landscape') {
+  const isOil = styleId === 'oil_landscape' || styleId === 'oil_still';
+  const suffix = isOil
+    ? 'Strict technical constraints: luminous monochrome chiaroscuro oil painting with visible brushwork and rich bright highlights optimized for 16-level e-paper display, balanced bright tones (not pitch dark), absolutely no text, no letters, no characters, no numbers, no signature, no watermark, no frame, no border.'
+    : 'Strict technical constraints: pure solid white #FFFFFF background, crisp monochrome black ink artwork for 300 PPI e-paper display, clean generous white margins, absolutely no text, no letters, no characters, no numbers, no watermark, no border, no frame.';
+  const finalPrompt = `${promptText.trim()} ${suffix}`;
 
   const providers = [
     { name: 'SiliconFlow', fn: () => generateSiliconFlowImage(finalPrompt) },
@@ -693,7 +697,7 @@ async function main() {
   };
 
   const artCount = Math.max(1, Math.min(3, Number(process.env.ART_COUNT || 2)));
-  const styleOverride = (process.env.STYLE_OVERRIDE || 'auto').trim();
+  const styleOverride = (process.env.STYLE_OVERRIDE || 'oil_painting').trim();
   const selectedStyles = selectDailyStyles(ctx, artCount, styleOverride);
   const { systemPrompt, userPrompt } = buildEditorialMessages(ctx, selectedStyles);
 
@@ -733,16 +737,16 @@ async function main() {
     const edition = sanitizeEdition(raw, selectedStyles[i], i, dateStr);
     console.log(`[image ${i + 1}/${selectedStyles.length}] Generating "${edition.title}" (${edition.styleLabel})...`);
 
-    const generated = await generateDailyArtwork(edition.imagePrompt);
+    const generated = await generateDailyArtwork(edition.imagePrompt, edition.styleId);
     imageModelUsed = generated.modelName;
 
     const ext = generated.mimeType.includes('jpeg') ? '.jpg' : generated.mimeType.includes('webp') ? '.webp' : '.png';
     const rawTmpPath = path.join(dayDir, `art-${i + 1}-raw${ext}`);
-    const finalPngPath = path.join(dayDir, `art-${i + 1}.png`);
+    const finalJpgPath = path.join(dayDir, `art-${i + 1}.jpg`);
     fs.writeFileSync(rawTmpPath, generated.buffer);
 
-    const optimized = optimizeImageForEink(rawTmpPath, finalPngPath);
-    let imageFileName = `art-${i + 1}.png`;
+    const optimized = optimizeImageForEink(rawTmpPath, finalJpgPath);
+    let imageFileName = `art-${i + 1}.jpg`;
     if (optimized) {
       fs.rmSync(rawTmpPath, { force: true });
     } else {
