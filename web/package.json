@@ -8,6 +8,7 @@
     "test": "vitest run",
     "build": "vite build && vite build --config vite.singlefile.config.js",
     "test:artifacts": "node ../scripts/test-artifacts.mjs",
+    "sync:android": "node ../scripts/sync-web-to-android.mjs",
     "preview:lan": "node ../scripts/preview-lan.mjs"
   },
   "dependencies": {

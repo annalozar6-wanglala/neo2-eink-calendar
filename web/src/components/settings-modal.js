@@ -131,6 +131,97 @@ export function renderSettingsModal(container, ctx) {
   layoutGroup.appendChild(layoutRow);
   body.appendChild(layoutGroup);
 
+  // 2b. Native Android APK Controls (Hardware Orientation Lock & Night Policy)
+  const caps = bridge.getCapabilities();
+  const runtime = bridge.getRuntimeState();
+  if (caps.isNativeShell) {
+    const curOrient = bridge.getOrientationMode();
+    const curNight = bridge.getNightPolicy();
+    const nativeStatus = h('div', { className: 'settings-note', textContent: `当前运行态：${runtime.state}` });
+
+    const orientRow = h('div', { className: 'city-grid' });
+    [
+      { key: 'auto', label: '跟随系统' },
+      { key: 'portrait', label: '锁定竖屏' },
+      { key: 'landscape', label: '锁定横屏' }
+    ].forEach((o) => {
+      orientRow.appendChild(
+        h('button', {
+          type: 'button',
+          className: `city-btn${curOrient === o.key ? ' active' : ''}`,
+          textContent: o.label,
+          onClick: () => {
+            if (bridge.setOrientationMode(o.key)) {
+              onUpdateConfig({});
+            }
+          }
+        })
+      );
+    });
+
+    const nightStartInput = h('input', {
+      className: 'settings-input',
+      type: 'text',
+      placeholder: '开始 23:00',
+      value: curNight.start || '23:00'
+    });
+    const nightEndInput = h('input', {
+      className: 'settings-input',
+      type: 'text',
+      placeholder: '结束 07:00',
+      value: curNight.end || '07:00'
+    });
+
+    const applyNightPolicy = (nextMode) => {
+      const next = {
+        mode: nextMode || curNight.mode || 'dim',
+        start: nightStartInput.value.trim() || '23:00',
+        end: nightEndInput.value.trim() || '07:00',
+        dimLevel: Number.isFinite(Number(curNight.dimLevel)) ? Number(curNight.dimLevel) : 0.08
+      };
+      if (bridge.setNightPolicy(next)) {
+        nativeStatus.textContent = `夜间策略已生效：${next.mode} (${next.start}–${next.end})`;
+        onUpdateConfig({});
+      } else {
+        nativeStatus.textContent = '时间格式无效，请使用 HH:mm（例如 23:00）';
+      }
+    };
+
+    const nightModeRow = h('div', { className: 'city-grid' });
+    [
+      { key: 'off', label: '全天常亮' },
+      { key: 'dim', label: '夜间降暗' },
+      { key: 'release', label: '夜间允许休眠' }
+    ].forEach((nm) => {
+      nightModeRow.appendChild(
+        h('button', {
+          type: 'button',
+          className: `city-btn${curNight.mode === nm.key ? ' active' : ''}`,
+          textContent: nm.label,
+          onClick: () => applyNightPolicy(nm.key)
+        })
+      );
+    });
+
+    const saveNightTimeBtn = h('button', {
+      type: 'button',
+      className: 'settings-btn primary',
+      textContent: '保存时段',
+      onClick: () => applyNightPolicy(curNight.mode)
+    });
+
+    const nativeGroup = h('div', { className: 'settings-group' }, [
+      h('div', { className: 'settings-group-title', textContent: 'Neo 2 专属控制（APK 硬件与夜间策略）' }),
+      h('div', { className: 'settings-note', textContent: '物理方向锁定（不随桌面摆放误旋转）：' }),
+      orientRow,
+      h('div', { className: 'settings-note', textContent: '夜间省电策略（夜间自动暂停轮询，保护电池）：' }),
+      nightModeRow,
+      h('div', { className: 'settings-inline-row' }, [nightStartInput, nightEndInput, saveNightTimeBtn]),
+      nativeStatus
+    ]);
+    body.appendChild(nativeGroup);
+  }
+
   // 3. Home Screen Bottom Extra
   const extraGroup = h('div', { className: 'settings-group' }, [
     h('div', { className: 'settings-group-title', textContent: '主屏信息带附加行' }),
@@ -227,18 +318,17 @@ export function renderSettingsModal(container, ctx) {
   body.appendChild(backupGroup);
 
   // 6. WebView & Runtime Diagnostics (Spec S5)
-  const caps = bridge.getCapabilities();
-  const runtime = bridge.getRuntimeState();
   const years = holidayEngine.getRegisteredDatasets().map((d) => `${d.year}(v${d.dataVersion})`).join(', ');
   const gridSupport = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('display', 'grid');
   const diagLines = [
-    `Shell: ${caps.isNativeShell ? `Android Native (${caps.appVersion})` : 'Browser Preview'}`,
+    `Shell: ${caps.isNativeShell ? `Android Native (${caps.appVersion}, SDK ${caps.androidSdk || '?'})` : 'Browser Preview'}`,
+    caps.isNativeShell ? `WebView: ${caps.webViewPackage || 'unknown'} (${caps.webViewVersion || 'unknown'})` : null,
     `RuntimeState: ${runtime.state}`,
     `Viewport: ${window.innerWidth}×${window.innerHeight} CSS px (DPR=${window.devicePixelRatio || 1})`,
     `Features: Intl=${typeof Intl !== 'undefined'}, Grid=${gridSupport}, Storage=${storage.isPersistent()}`,
     `Holiday Datasets: ${years}`,
     `UA: ${navigator.userAgent}`
-  ];
+  ].filter(Boolean);
   const diagGroup = h('div', { className: 'settings-group' }, [
     h('div', { className: 'settings-group-title', textContent: '设备与引擎诊断 (真机核验用)' }),
     h('div', { className: 'diag-table', textContent: diagLines.join('\n') })

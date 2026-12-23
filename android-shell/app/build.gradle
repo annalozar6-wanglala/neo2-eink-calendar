@@ -1,0 +1,95 @@
+plugins {
+    id 'com.android.application'
+}
+
+def envOrProp = { String key, String fallback = '' ->
+    def propVal = project.findProperty(key)
+    if (propVal != null && propVal.toString().trim()) {
+        return propVal.toString().trim()
+    }
+    def envVal = System.getenv(key)
+    if (envVal != null && envVal.trim()) {
+        return envVal.trim()
+    }
+    return fallback
+}
+
+def releaseStoreFilePath = envOrProp('NEO2_KEYSTORE_PATH')
+def releaseStorePassword = envOrProp('NEO2_KEYSTORE_PASSWORD')
+def releaseKeyAlias = envOrProp('NEO2_KEY_ALIAS')
+def releaseKeyPassword = envOrProp('NEO2_KEY_PASSWORD')
+def hasReleaseSigning = releaseStoreFilePath && file(releaseStoreFilePath).exists() &&
+        releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
+android {
+    namespace 'com.neo2calendar.shell'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.neo2calendar.shell"
+        minSdk 26
+        targetSdk 34
+        versionCode envOrProp('NEO2_VERSION_CODE', '1').toInteger()
+        versionName envOrProp('NEO2_VERSION_NAME', '1.0.0')
+
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStoreFilePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                enableV1Signing true
+                enableV2Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ""
+            versionNameSuffix "-debug"
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    testOptions {
+        unitTests {
+            returnDefaultValues = true
+        }
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds false
+        disable 'GradleDependency', 'NewerVersionAvailable'
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

@@ -91,6 +91,19 @@ export class NeoBridgeAdapter {
     return Boolean(raw.setOrientationMode(String(mode)));
   }
 
+  getOrientationMode() {
+    const raw = this._rawBridge();
+    if (raw && typeof raw.getOrientationMode === 'function') {
+      const m = String(raw.getOrientationMode() || 'auto');
+      if (m === 'portrait' || m === 'landscape' || m === 'auto') return m;
+    }
+    const caps = this.getCapabilities();
+    if (caps && (caps.orientationMode === 'portrait' || caps.orientationMode === 'landscape')) {
+      return caps.orientationMode;
+    }
+    return 'auto';
+  }
+
   setNightPolicy(policy) {
     const raw = this._rawBridge();
     if (raw && typeof raw.setNightPolicy === 'function') {

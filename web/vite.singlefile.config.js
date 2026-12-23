@@ -47,6 +47,12 @@ function emitSelfContainedHtmlPlugin() {
   <style>${safeCss}</style>
 </head>
 <body>
+  <noscript>
+    <div style="padding:24px;font-family:serif;color:#000;background:#fff;line-height:1.8;border:2px solid #000;margin:16px;">
+      <h2 style="margin:0 0 8px 0;">Neo 2 墨水屏台历需要启用 JavaScript</h2>
+      <p style="margin:0;">Android 自带「HTML 查看器」默认禁用 JavaScript，无法直接渲染动态日历。请安装 Phase 2 专属台历 APK，或改用支持脚本的浏览器打开。</p>
+    </div>
+  </noscript>
   <div id="app"></div>
   <script>${safeJs}</script>
 </body>
