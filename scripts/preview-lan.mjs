@@ -24,8 +24,11 @@ const MIME = {
 };
 
 const ALLOWED_IMAGE_HOSTS = new Set([
-  'www.bing.com',
   'cn.bing.com',
+  'www.bing.com',
+  's.cn.bing.net',
+  'th.bing.com',
+  'mm.bing.net',
   'upload.wikimedia.org'
 ]);
 
@@ -204,9 +207,9 @@ async function fetchAggregatedAiNews() {
   return payload;
 }
 
-async function fetchDailyGalleryList() {
+async function fetchDailyGalleryList(force = false) {
   const now = Date.now();
-  if (cache.gallery.data && (now - cache.gallery.ts) < 30 * 60 * 1000) {
+  if (!force && cache.gallery.data && (now - cache.gallery.ts) < 30 * 60 * 1000) {
     return cache.gallery.data;
   }
 
@@ -217,16 +220,16 @@ async function fetchDailyGalleryList() {
   const d = String(today.getDate()).padStart(2, '0');
 
   const [bingRes, wikiRes] = await Promise.allSettled([
-    fetchWithTimeout('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN', 5500)
+    fetchWithTimeout('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN', 4500)
       .then((r) => (r.ok ? r.json() : null)),
-    fetchWithTimeout(`https://zh.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`, 5500)
+    fetchWithTimeout(`https://zh.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`, 2200)
       .then((r) => (r.ok ? r.json() : null))
   ]);
 
   if (bingRes.status === 'fulfilled' && bingRes.value && Array.isArray(bingRes.value.images)) {
     bingRes.value.images.forEach((img, idx) => {
       if (!img || !img.url) return;
-      const fullUrl = img.url.startsWith('http') ? img.url : `https://www.bing.com${img.url}`;
+      const fullUrl = img.url.startsWith('http') ? img.url : `https://cn.bing.com${img.url}`;
       const rawCopy = String(img.copyright || '');
       const cleanDesc = rawCopy.replace(/\s*\(©[^)]*\)\s*$/, '').trim();
       const dateRaw = String(img.enddate || img.startdate || '');
@@ -300,7 +303,8 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/preview/gallery') {
     try {
-      const payload = await fetchDailyGalleryList();
+      const force = urlObj.searchParams.get('force') === '1';
+      const payload = await fetchDailyGalleryList(force);
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'max-age=600' });
       res.end(JSON.stringify(payload));
     } catch (err) {

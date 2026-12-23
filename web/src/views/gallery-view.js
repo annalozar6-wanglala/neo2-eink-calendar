@@ -114,7 +114,8 @@ export function renderGalleryView(container, ctx) {
     ditherMode = 'grayscale16',
     galleryFeed = { items: [] },
     onShiftGallery,
-    onToggleDitherMode
+    onToggleDitherMode,
+    onRefreshGallery
   } = ctx;
 
   const [y, m, d] = todayDateStr.split('-').map(Number);
@@ -165,6 +166,17 @@ export function renderGalleryView(container, ctx) {
       })
     );
   }
+  if (typeof onRefreshGallery === 'function') {
+    controls.push(
+      h('button', {
+        type: 'button',
+        className: 'gallery-mode-btn',
+        textContent: galleryFeed.loading ? '拉取中…' : '刷新',
+        title: '重新拉取在线每日画报',
+        onClick: onRefreshGallery
+      })
+    );
+  }
   controls.push(
     h('button', {
       type: 'button',
@@ -195,7 +207,12 @@ export function renderGalleryView(container, ctx) {
       h('div', { className: 'gallery-art-meta' }, [
         h('span', { className: 'gallery-art-index tabular-nums', textContent: `${pad2(artIdx + 1)}/${pad2(playlist.length)}` }),
         h('span', { className: 'gallery-art-title', textContent: activeItem.title }),
-        h('span', { className: 'gallery-art-sub', textContent: activeItem.credit || activeItem.subtitle || '' })
+        h('span', {
+          className: 'gallery-art-sub',
+          textContent: galleryFeed.loading && liveItems.length === 0
+            ? '正在拉取今日在线画报…'
+            : (activeItem.credit || activeItem.subtitle || '')
+        })
       ]),
       h('div', { className: 'gallery-switch-group' }, controls)
     ])

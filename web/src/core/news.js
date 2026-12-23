@@ -1,6 +1,6 @@
 const NEWS_CACHE_KEY = 'neo2_ai_news_v1';
 export const NEWS_REFRESH_MS = 30 * 60 * 1000; // 30 min
-const NEWS_TIMEOUT_MS = 6500;
+const NEWS_TIMEOUT_MS = 12000;
 
 export class NewsService {
   constructor({
@@ -38,7 +38,7 @@ export class NewsService {
     }
 
     // 1. Primary: same-origin LAN preview / backend AI Tech aggregator (量子位 + IT之家 + 少数派 + HN)
-    const serverItems = await this._tryFetchPreviewNews();
+    const serverItems = await this._tryFetchPreviewNews(force);
     if (serverItems && serverItems.length > 0) {
       this._items = serverItems;
       this._fetchedAtMs = this._now();
@@ -73,14 +73,15 @@ export class NewsService {
     }
   }
 
-  async _tryFetchPreviewNews() {
+  async _tryFetchPreviewNews(force = false) {
     if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
       return null;
     }
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), NEWS_TIMEOUT_MS) : null;
     try {
-      const res = await this._fetch('/api/preview/news', { signal: ctrl ? ctrl.signal : undefined });
+      const endpoint = force ? '/api/preview/news?force=1' : '/api/preview/news';
+      const res = await this._fetch(endpoint, { signal: ctrl ? ctrl.signal : undefined });
       if (!res || !res.ok) return null;
       const json = await res.json();
       if (json && Array.isArray(json.items) && json.items.length > 0) {

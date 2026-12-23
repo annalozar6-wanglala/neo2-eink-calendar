@@ -44,14 +44,22 @@ public class NativeFeedProxy {
 
     private static final long NEWS_CACHE_TTL_MS = 15 * 60 * 1000L;
     private static final long GALLERY_CACHE_TTL_MS = 30 * 60 * 1000L;
-    private static final int FEED_TIMEOUT_MS = 5500;
-    private static final int IMAGE_TIMEOUT_MS = 8500;
+    private static final int FEED_TIMEOUT_MS = 4500;
+    private static final int OVERSEAS_TIMEOUT_MS = 2200;
+    private static final int IMAGE_TIMEOUT_MS = 10000;
     private static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_FEED_BYTES = 2 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 3;
 
     private static final Set<String> ALLOWED_IMAGE_HOSTS = new HashSet<>(
-            Arrays.asList("www.bing.com", "cn.bing.com", "upload.wikimedia.org")
+            Arrays.asList(
+                    "cn.bing.com",
+                    "www.bing.com",
+                    "s.cn.bing.net",
+                    "th.bing.com",
+                    "mm.bing.net",
+                    "upload.wikimedia.org"
+            )
     );
 
     private static final Pattern AI_KEYWORDS_RE = Pattern.compile(
@@ -68,7 +76,7 @@ public class NativeFeedProxy {
     private static final Pattern HTML_TAG_PATTERN = Pattern.compile("<[^>]+>");
     private static final Pattern MULTI_SPACE_PATTERN = Pattern.compile("\\s+");
 
-    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private final ExecutorService executor = Executors.newFixedThreadPool(8);
 
     private volatile String cachedNewsJson = null;
     private volatile long cachedNewsTs = 0L;
@@ -96,11 +104,12 @@ public class NativeFeedProxy {
             return textResponse(404, "Not Found", "Not Found");
         }
         String path = uri.getPath();
+        boolean force = "1".equals(uri.getQueryParameter("force")) || "true".equalsIgnoreCase(uri.getQueryParameter("force"));
         if ("/api/preview/news".equals(path)) {
-            return handleNews();
+            return handleNews(force);
         }
         if ("/api/preview/gallery".equals(path)) {
-            return handleGallery();
+            return handleGallery(force);
         }
         if ("/api/preview/image".equals(path)) {
             return handleImage(uri.getQueryParameter("url"));
@@ -108,9 +117,9 @@ public class NativeFeedProxy {
         return textResponse(404, "Not Found", "Not Found");
     }
 
-    private WebResourceResponse handleNews() {
+    private WebResourceResponse handleNews(boolean force) {
         long now = System.currentTimeMillis();
-        if (cachedNewsJson != null && (now - cachedNewsTs) < NEWS_CACHE_TTL_MS) {
+        if (!force && cachedNewsJson != null && (now - cachedNewsTs) < NEWS_CACHE_TTL_MS) {
             return jsonResponse(200, cachedNewsJson, "max-age=300");
         }
         try {
@@ -129,9 +138,9 @@ public class NativeFeedProxy {
         }
     }
 
-    private WebResourceResponse handleGallery() {
+    private WebResourceResponse handleGallery(boolean force) {
         long now = System.currentTimeMillis();
-        if (cachedGalleryJson != null && (now - cachedGalleryTs) < GALLERY_CACHE_TTL_MS) {
+        if (!force && cachedGalleryJson != null && (now - cachedGalleryTs) < GALLERY_CACHE_TTL_MS) {
             return jsonResponse(200, cachedGalleryJson, "max-age=600");
         }
         try {
@@ -205,17 +214,23 @@ public class NativeFeedProxy {
     }
 
     private String fetchAggregatedAiNews() throws Exception {
-        Future<String> qbitFuture = executor.submit(() -> fetchTextSafe("https://www.qbitai.com/feed"));
-        Future<String> itFuture = executor.submit(() -> fetchTextSafe("https://www.ithome.com/rss/"));
-        Future<String> sspaiFuture = executor.submit(() -> fetchTextSafe("https://sspai.com/feed"));
+        long deadlineMs = System.currentTimeMillis() + 5000L;
+        Future<String> qbitFuture = executor.submit(() -> fetchTextSafe("https://www.qbitai.com/feed", FEED_TIMEOUT_MS));
+        Future<String> itFuture = executor.submit(() -> fetchTextSafe("https://www.ithome.com/rss/", FEED_TIMEOUT_MS));
+        Future<String> sspaiFuture = executor.submit(() -> fetchTextSafe("https://sspai.com/feed", FEED_TIMEOUT_MS));
         Future<String> hnFuture = executor.submit(() -> fetchTextSafe(
-                "https://hn.algolia.com/api/v1/search_by_date?query=AI&tags=story&numericFilters=points%3E35&hitsPerPage=6"
+                "https://hn.algolia.com/api/v1/search_by_date?query=AI&tags=story&numericFilters=points%3E35&hitsPerPage=6",
+                OVERSEAS_TIMEOUT_MS
         ));
 
-        String qbitXml = awaitSafe(qbitFuture);
-        String itXml = awaitSafe(itFuture);
-        String sspaiXml = awaitSafe(sspaiFuture);
-        String hnJson = awaitSafe(hnFuture);
+        String qbitXml = awaitUntil(qbitFuture, deadlineMs);
+        String itXml = awaitUntil(itFuture, deadlineMs);
+        String sspaiXml = awaitUntil(sspaiFuture, deadlineMs);
+        // Never let slow overseas HN stall already-fetched Chinese AI feeds
+        long hnDeadline = (!qbitXml.isEmpty() || !itXml.isEmpty() || !sspaiXml.isEmpty())
+                ? Math.min(deadlineMs, System.currentTimeMillis() + 500L)
+                : deadlineMs;
+        String hnJson = awaitUntil(hnFuture, hnDeadline);
 
         List<JSONObject> combined = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -294,15 +309,30 @@ public class NativeFeedProxy {
         String m = String.format(Locale.US, "%02d", cal.get(Calendar.MONTH) + 1);
         String d = String.format(Locale.US, "%02d", cal.get(Calendar.DAY_OF_MONTH));
 
-        Future<String> bingFuture = executor.submit(() -> fetchTextSafe(
-                "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN"
-        ));
+        long deadlineMs = System.currentTimeMillis() + 5500L;
+        // Primary: China-direct cn.bing.com (fast without VPN), with www.bing.com fallback if empty
+        Future<String> bingFuture = executor.submit(() -> {
+            String cn = fetchTextSafe(
+                    "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN",
+                    FEED_TIMEOUT_MS
+            );
+            if (!cn.isEmpty()) return cn;
+            return fetchTextSafe(
+                    "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN",
+                    OVERSEAS_TIMEOUT_MS
+            );
+        });
+        // Bonus overseas source: short timeout so blocked Wikipedia in China never delays Bing
         Future<String> wikiFuture = executor.submit(() -> fetchTextSafe(
-                "https://zh.wikipedia.org/api/rest_v1/feed/featured/" + y + "/" + m + "/" + d
+                "https://zh.wikipedia.org/api/rest_v1/feed/featured/" + y + "/" + m + "/" + d,
+                OVERSEAS_TIMEOUT_MS
         ));
 
-        String bingText = awaitSafe(bingFuture);
-        String wikiText = awaitSafe(wikiFuture);
+        String bingText = awaitUntil(bingFuture, deadlineMs);
+        long wikiDeadline = !bingText.isEmpty()
+                ? Math.min(deadlineMs, System.currentTimeMillis() + 350L)
+                : Math.min(deadlineMs, System.currentTimeMillis() + 1500L);
+        String wikiText = awaitUntil(wikiFuture, wikiDeadline);
         JSONArray items = new JSONArray();
 
         if (!bingText.isEmpty()) {
@@ -315,7 +345,7 @@ public class NativeFeedProxy {
                         if (img == null) continue;
                         String rawUrl = img.optString("url", "").trim();
                         if (rawUrl.isEmpty()) continue;
-                        String fullUrl = rawUrl.startsWith("http") ? rawUrl : "https://www.bing.com" + rawUrl;
+                        String fullUrl = rawUrl.startsWith("http") ? rawUrl : "https://cn.bing.com" + rawUrl;
                         String rawCopy = img.optString("copyright", "");
                         String cleanDesc = rawCopy.replaceAll("\\s*\\(©[^)]*\\)\\s*$", "").trim();
                         String dateRaw = img.optString("enddate", img.optString("startdate", ""));
@@ -508,10 +538,10 @@ public class NativeFeedProxy {
         return sdf.format(new Date());
     }
 
-    private String fetchTextSafe(String urlStr) {
+    private String fetchTextSafe(String urlStr, int timeoutMs) {
         HttpURLConnection conn = null;
         try {
-            conn = openGetConnection(urlStr, FEED_TIMEOUT_MS);
+            conn = openGetConnection(urlStr, timeoutMs);
             conn.setInstanceFollowRedirects(true);
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) return "";
@@ -524,9 +554,10 @@ public class NativeFeedProxy {
         }
     }
 
-    private String awaitSafe(Future<String> future) {
+    private String awaitUntil(Future<String> future, long deadlineMs) {
+        long remaining = Math.max(1L, deadlineMs - System.currentTimeMillis());
         try {
-            String v = future.get(FEED_TIMEOUT_MS + 1000L, TimeUnit.MILLISECONDS);
+            String v = future.get(remaining, TimeUnit.MILLISECONDS);
             return v != null ? v : "";
         } catch (Exception e) {
             future.cancel(true);

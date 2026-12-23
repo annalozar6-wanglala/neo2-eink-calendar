@@ -1,6 +1,6 @@
 const GALLERY_CACHE_KEY = 'neo2_daily_gallery_v1';
 const GALLERY_TTL_MS = 30 * 60 * 1000;
-const GALLERY_TIMEOUT_MS = 6500;
+const GALLERY_TIMEOUT_MS = 12000;
 
 export class DailyGalleryService {
   constructor({
@@ -39,7 +39,7 @@ export class DailyGalleryService {
 
     try {
       // 1. Primary: same-origin preview / backend gallery aggregator (Bing zh-CN 8-day + Wikimedia POTD)
-      const localItems = await this._tryFetchPreviewGallery();
+      const localItems = await this._tryFetchPreviewGallery(force);
       if (localItems && localItems.length > 0) {
         this._items = localItems;
         this._fetchedAtMs = this._now();
@@ -61,14 +61,15 @@ export class DailyGalleryService {
     }
   }
 
-  async _tryFetchPreviewGallery() {
+  async _tryFetchPreviewGallery(force = false) {
     if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
       return null;
     }
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), GALLERY_TIMEOUT_MS) : null;
     try {
-      const res = await this._fetch('/api/preview/gallery', { signal: ctrl ? ctrl.signal : undefined });
+      const endpoint = force ? '/api/preview/gallery?force=1' : '/api/preview/gallery';
+      const res = await this._fetch(endpoint, { signal: ctrl ? ctrl.signal : undefined });
       if (!res || !res.ok) return null;
       const json = await res.json();
       if (json && Array.isArray(json.items) && json.items.length > 0) {

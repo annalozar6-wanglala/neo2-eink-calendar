@@ -57,7 +57,7 @@ describe('eink-dither.js & news.js', () => {
   it('loads AI/Tech news from preview endpoint and caches across reloads', async () => {
     const backend = createMemBackend();
     const fetchFn = vi.fn(async (url) => {
-      if (url === '/api/preview/news') {
+      if (String(url).startsWith('/api/preview/news')) {
         return {
           ok: true,
           json: async () => ({

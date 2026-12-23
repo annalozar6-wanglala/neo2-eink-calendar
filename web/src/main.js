@@ -293,6 +293,9 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
           if (state.activeTab === tab.id) return;
           state.activeTab = tab.id;
           renderAll();
+          if (tab.id === 'gallery' && galleryService.getSnapshot().items.length === 0) {
+            galleryService.refresh({ force: true, dateStr: todayDateStr });
+          }
         }
       }, [
         createEl('span', { className: 'nav-tab-icon' }, [createNavIconSvg(tab.id, isActive)]),
@@ -364,6 +367,10 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
         onToggleDitherMode: () => {
           state.ditherMode = state.ditherMode === 'atkinson' ? 'grayscale16' : 'atkinson';
           renderActiveView();
+        },
+        onRefreshGallery: () => {
+          state.galleryOffset = 0;
+          galleryService.refresh({ force: true, dateStr: todayDateStr });
         }
       });
     }
@@ -456,6 +463,9 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
       clock.handleVisibilityChange(true);
       weatherService.startPolling();
       newsService.startPolling();
+      if (galleryService.getSnapshot().items.length === 0) {
+        galleryService.refresh({ force: false, dateStr: todayDateStr });
+      }
     } else {
       clock.handleVisibilityChange(false);
       weatherService.stopPolling();
@@ -471,6 +481,10 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
   window.addEventListener('online', () => {
     renderTopbar();
     weatherService.refresh({ force: false });
+    newsService.refresh({ force: false });
+    if (galleryService.getSnapshot().items.length === 0) {
+      galleryService.refresh({ force: true, dateStr: todayDateStr });
+    }
   });
   window.addEventListener('offline', () => renderTopbar());
 
