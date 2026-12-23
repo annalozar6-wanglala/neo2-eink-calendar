@@ -28,13 +28,8 @@ function addDaysYmd(dateStr, offset) {
   return formatDateStr(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
 }
 
-function getTimeOfDayCn(hour) {
-  if (hour < 6) return '凌晨';
-  if (hour < 9) return '清晨';
-  if (hour < 12) return '上午';
-  if (hour < 14) return '中午';
-  if (hour < 18) return '下午';
-  return '晚间';
+function toShortWeekdayCn(weekdayCn) {
+  return String(weekdayCn || '').replace(/^星期/, '周');
 }
 
 function computeRestChipInfo(todayDateStr, holidayEngine) {
@@ -326,10 +321,15 @@ export function renderCalendarView(container, ctx) {
   const weatherPanel = buildWeatherPanel(weather);
   const root = h('div', { className: 'cal-view' });
 
+  const shortWeekday = toShortWeekdayCn(todayLunar.weekdayCn);
+
   if (isLandscape) {
-    // Dedicated Landscape Braun Desk Console
+    // Dedicated Landscape Braun Desk Console: strict single-line editorial date masthead
     const lsDateHeader = h('div', { className: 'ls-date-header' }, [
-      h('span', { className: 'ls-date-solar', textContent: `${tm}月${td}日 · ${todayLunar.weekdayCn}` }),
+      h('span', { className: 'ls-date-solar-wrap' }, [
+        h('span', { className: 'ls-date-solar tabular-nums', textContent: `${tm}月${td}日` }),
+        h('span', { className: 'ls-date-weekday', textContent: shortWeekday })
+      ]),
       h('span', { className: 'ls-date-lunar-wrap' }, [
         h('span', { className: 'ls-date-lunar', textContent: todayLunar.lunarFullCn }),
         sealText ? h('span', { className: 'hero-seal', textContent: sealText }) : null
@@ -338,7 +338,7 @@ export function renderCalendarView(container, ctx) {
 
     const lsClockBlock = h('div', { className: 'ls-clock-block' }, [
       buildClockNode(clockParts),
-      buildRhythmBar(todayLunar.weekdayCn, restChip, countdownText, false)
+      buildRhythmBar(shortWeekday, restChip, countdownText, false)
     ]);
 
     const leftCol = h('div', { className: 'cal-left-col' }, [
@@ -358,14 +358,10 @@ export function renderCalendarView(container, ctx) {
     root.appendChild(leftCol);
     root.appendChild(rightCol);
   } else {
-    // Refined Portrait Open-Paper Editorial Header
+    // Refined Portrait Open-Paper Editorial Header: aligned 2-tier Swiss masthead (no redundant eyebrow row)
     const heroLeft = h('div', { className: 'cal-hero-left' }, [
-      h('div', { className: 'hero-eyebrow' }, [
-        h('span', { textContent: `${getTimeOfDayCn(clockParts.hour)} · ${weather.city || '武汉'}` }),
-        h('span', { className: 'tabular-nums', textContent: `第 ${clockParts.isoWeek} 周` })
-      ]),
-      buildClockNode(clockParts),
-      buildRhythmBar(todayLunar.weekdayCn, restChip, countdownText, true)
+      h('div', { className: 'hero-clock-row' }, [buildClockNode(clockParts)]),
+      buildRhythmBar(shortWeekday, restChip, countdownText, true)
     ]);
 
     const heroRight = h('div', { className: 'cal-hero-right' }, [

@@ -220,28 +220,22 @@
   border-right: 1.5px solid var(--ink-dark);
 }
 
-.hero-eyebrow {
+.hero-clock-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--ink-muted);
-  margin-bottom: 2px;
+  flex: 1 1 auto;
 }
 
 .clock-display {
   display: inline-flex;
   align-items: center;
   font-family: var(--font-display);
-  font-size: 84px;
+  font-size: 88px;
   font-weight: 600;
   font-stretch: semi-condensed;
-  line-height: 0.88;
+  line-height: 0.86;
   letter-spacing: -0.02em;
   color: var(--ink-black);
-  margin: 2px 0;
 }
 
 .clock-digit {
@@ -885,29 +879,59 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
+  overflow: hidden;
   border-bottom: 1.5px solid var(--ink-black);
   padding-bottom: 6px;
   flex-shrink: 0;
 }
 
+.ls-date-solar-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .ls-date-solar {
   font-family: var(--font-serif);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
   color: var(--ink-black);
+  white-space: nowrap;
+}
+
+.ls-date-weekday {
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--ink-line);
+  white-space: nowrap;
 }
 
 .ls-date-lunar-wrap {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-left: 6px;
 }
 
 .ls-date-lunar {
   font-family: var(--font-serif);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--ink-dark);
-  margin-right: 6px;
+  margin-right: 5px;
+  white-space: nowrap;
+}
+
+#app.layout-landscape .ls-date-header .hero-seal {
+  font-size: 11px;
+  padding: 1px 5px;
 }
 
 .ls-clock-block {
