@@ -124,7 +124,8 @@ export function renderGalleryView(container, ctx) {
   const {
     todayDateStr,
     galleryOffset = 0,
-    ditherMode = 'atkinson',
+    ditherMode = null,
+    galleryFeed = null,
     onShiftGallery,
     onToggleDitherMode
   } = ctx;
@@ -132,27 +133,34 @@ export function renderGalleryView(container, ctx) {
   const [y, m, d] = todayDateStr.split('-').map(Number);
   const lunar = getDayLunarInfo(y, m, d);
 
+  const aiLive = (galleryFeed && Array.isArray(galleryFeed.items) ? galleryFeed.items : [])
+    .filter((it) => it && it.imageUrl)
+    .map((it) => ({ kind: 'live', ...it }));
   const curatedLive = buildCuratedGalleryItems();
   const defaultLocal = getDailyGalleryItem(todayDateStr);
 
-  // Hand-verified full-frame museum woodblock/ink masterpieces first (1 fresh print daily), then offline 300 PPI vector prints
+  // Priority: 1. Today's AI Daily Editions (with contextual quotes) -> 2. Curated museum woodblock/ink -> 3. Offline 300 PPI vectors
   const playlist = [
+    ...aiLive,
     ...curatedLive.map((it) => ({ kind: 'live', ...it })),
     ...OFFLINE_GALLERY.map((it) => ({ kind: 'local', ...it, credit: '馆藏版画' }))
   ];
 
-  const baseIdx = dayOfYearIndex(todayDateStr) % curatedLive.length;
+  // When AI daily edition is available, open straight onto today's AI #1; otherwise rotate daily museum masterpieces
+  const baseIdx = aiLive.length > 0 ? 0 : (dayOfYearIndex(todayDateStr) % curatedLive.length);
   const artIdx = ((baseIdx + galleryOffset) % playlist.length + playlist.length) % playlist.length;
   const activeItem = playlist[artIdx];
+
+  const effectiveDither = ditherMode || activeItem.recommendedDither || 'atkinson';
 
   const defaultQuote = getDailyQuote(todayDateStr);
   const qBaseIdx = Math.max(0, OFFLINE_QUOTES.findIndex((item) => item.text === defaultQuote.text));
   const qIdx = ((qBaseIdx + galleryOffset) % OFFLINE_QUOTES.length + OFFLINE_QUOTES.length) % OFFLINE_QUOTES.length;
-  const quote = OFFLINE_QUOTES[qIdx];
+  const quote = activeItem.quote && activeItem.quote.text ? activeItem.quote : OFFLINE_QUOTES[qIdx];
 
   const artStage = h('div', { className: 'gallery-art-stage' });
   if (activeItem.kind === 'live') {
-    mountLiveArtwork(artStage, activeItem, ditherMode, defaultLocal);
+    mountLiveArtwork(artStage, activeItem, effectiveDither, defaultLocal);
   } else {
     artStage.appendChild(buildArtSvg(activeItem));
   }
@@ -163,9 +171,9 @@ export function renderGalleryView(container, ctx) {
       h('button', {
         type: 'button',
         className: 'gallery-mode-btn',
-        textContent: ditherMode === 'atkinson' ? '版画' : '水墨',
+        textContent: effectiveDither === 'atkinson' ? '版画' : '水墨',
         title: '切换 TRMNL 版画抖动 / 16阶水墨',
-        onClick: onToggleDitherMode
+        onClick: () => onToggleDitherMode(effectiveDither)
       })
     );
   }
@@ -179,6 +187,10 @@ export function renderGalleryView(container, ctx) {
     })
   );
 
+  const subLabel = activeItem.isAiEdition
+    ? (activeItem.styleLabel ? `AI ${activeItem.styleLabel}` : (activeItem.credit || 'AI 今日画报'))
+    : (activeItem.credit || '');
+
   const moonInfo = getMoonPhaseInfo(lunar.lunarDay);
   const frame = h('div', { className: 'gallery-frame' }, [
     h('div', { className: 'gallery-art-mat' }, [
@@ -191,7 +203,7 @@ export function renderGalleryView(container, ctx) {
     h('div', { className: 'gallery-caption-bar' }, [
       h('div', { className: 'gallery-art-meta' }, [
         h('span', { className: 'gallery-art-title', textContent: activeItem.title }),
-        h('span', { className: 'gallery-art-sub', textContent: activeItem.credit || '' })
+        h('span', { className: 'gallery-art-sub', textContent: subLabel })
       ]),
       h('div', { className: 'gallery-switch-group' }, controls)
     ])

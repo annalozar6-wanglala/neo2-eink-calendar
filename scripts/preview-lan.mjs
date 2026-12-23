@@ -24,6 +24,11 @@ const MIME = {
 };
 
 const ALLOWED_IMAGE_HOSTS = new Set([
+  'cdn.jsdelivr.net',
+  'fastly.jsdelivr.net',
+  'gcore.jsdelivr.net',
+  'raw.githubusercontent.com',
+  'annalozar6-wanglala.github.io',
   'openaccess-cdn.clevelandart.org',
   'cn.bing.com',
   'www.bing.com',
@@ -32,6 +37,12 @@ const ALLOWED_IMAGE_HOSTS = new Set([
   'mm.bing.net',
   'upload.wikimedia.org'
 ]);
+
+const DAILY_EDITION_BASES = [
+  'https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
+  'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
+  'https://raw.githubusercontent.com/annalozar6-wanglala/neo2-eink-calendar/daily-edition/'
+];
 
 const AI_KEYWORDS_RE = /(AI|大模型|LLM|GPT|Claude|Gemini|DeepSeek|OpenAI|Anthropic|英伟达|NVIDIA|算力|智能体|Agent|机器人|芯片|开源|模型|算法|科技|苹果|华为|谷歌|微软|特斯拉|量子|具身|多模态|推理|编程|Cursor|Copilot|Qwen|千问|豆包|Kimi|Manus)/i;
 
@@ -210,88 +221,83 @@ async function fetchAggregatedAiNews() {
 
 async function fetchDailyGalleryList(force = false) {
   const now = Date.now();
-  if (!force && cache.gallery.data && (now - cache.gallery.ts) < 30 * 60 * 1000) {
+  const todayStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+
+  if (!force && cache.gallery.data && cache.gallery.date === todayStr && (now - cache.gallery.ts) < 30 * 60 * 1000) {
     return cache.gallery.data;
   }
 
-  const items = [];
-  const today = new Date();
-  const y = today.getFullYear();
-  const m = String(today.getMonth() + 1).padStart(2, '0');
-  const d = String(today.getDate()).padStart(2, '0');
-  const dayOfYear = Math.max(1, Math.floor((Date.UTC(y, today.getMonth(), today.getDate()) - Date.UTC(y, 0, 1)) / 86400000) + 1);
-
-  const museumQueries = [
-    { q: 'q=ink+landscape+paper&has_image=1&cc0=1&limit=12', credit: '水墨山水 · 馆藏' },
-    { q: 'type=Print&q=woodblock&has_image=1&cc0=1&limit=12', credit: '木刻版画 · 馆藏' },
-    { q: 'type=Print&q=etching+landscape&has_image=1&cc0=1&limit=12', credit: '风景蚀刻 · 馆藏' },
-    { q: 'q=bamboo+ink&has_image=1&cc0=1&limit=12', credit: '墨竹花鸟 · 馆藏' }
-  ];
-  const theme = museumQueries[dayOfYear % museumQueries.length];
-  const skip = (Math.floor(dayOfYear / museumQueries.length) % 4) * 3;
-  const cmaUrl = `https://openaccess-api.clevelandart.org/api/artworks/?${theme.q}&skip=${skip}`;
-
-  const [cmaRes, bingRes] = await Promise.allSettled([
-    fetchWithTimeout(cmaUrl, 5000).then((r) => (r.ok ? r.json() : null)),
-    fetchWithTimeout('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=3&mkt=zh-CN', 4500)
-      .then((r) => (r.ok ? r.json() : null))
-  ]);
-
-  if (cmaRes.status === 'fulfilled' && cmaRes.value && Array.isArray(cmaRes.value.data)) {
-    const eligible = cmaRes.value.data.filter((art) => {
-      const wImg = art && art.images && art.images.web;
-      if (!wImg || !wImg.url) return false;
-      const w = Number(wImg.width || 0);
-      const h = Number(wImg.height || 0);
-      if (w >= 400 && h >= 400) {
-        const ratio = w / h;
-        if (ratio < 0.52 || ratio > 1.8) return false;
+  // Optional local dev override: if .daily-edition-out/daily.json exists locally, serve it directly
+  const localManifestPath = path.join(repoRoot, '.daily-edition-out', 'daily.json');
+  if (fs.existsSync(localManifestPath)) {
+    try {
+      const localJson = JSON.parse(fs.readFileSync(localManifestPath, 'utf8'));
+      if (Array.isArray(localJson.items) && localJson.items.length > 0) {
+        const items = localJson.items.map((it, idx) => ({
+          ...it,
+          id: it.id || `local-ai-${idx}`,
+          isAiEdition: true,
+          fit: it.fit || 'cover',
+          imageUrl: `/daily-edition-local/${String(it.imagePath || '').replace(/^\/+/, '')}`
+        }));
+        const payload = { updatedAt: new Date().toISOString(), date: localJson.date || todayStr, source: 'local-ai-edition', items };
+        cache.gallery = { ts: now, date: todayStr, data: payload };
+        return payload;
       }
-      return true;
-    });
-    const limit = Math.min(3, eligible.length);
-    for (let i = 0; i < limit; i += 1) {
-      const art = eligible[(dayOfYear + i) % eligible.length];
-      const imgUrl = art.images.web.url;
-      const dateLabel = String(art.creation_date || '').trim();
-      items.push({
-        id: `cma-${art.accession_number || i}`,
-        date: `${y}-${m}-${d}`,
-        title: String(art.title || '馆藏版画').trim().slice(0, 28),
-        subtitle: String(art.technique || theme.credit),
-        credit: dateLabel ? `${theme.credit} · ${dateLabel.slice(0, 14)}` : theme.credit,
-        fit: 'contain',
-        imageUrl: `/api/preview/image?url=${encodeURIComponent(imgUrl)}`
-      });
+    } catch {
+      // ignore invalid local file
     }
   }
 
-  if (items.length === 0 && bingRes.status === 'fulfilled' && bingRes.value && Array.isArray(bingRes.value.images)) {
-    const img = bingRes.value.images[0];
-    if (img && img.url) {
-      const fullUrl = img.url.startsWith('http') ? img.url : `https://cn.bing.com${img.url}`;
-      const rawCopy = String(img.copyright || '');
-      const cleanDesc = rawCopy.replace(/\s*\(©[^)]*\)\s*$/, '').trim();
-      items.push({
-        id: `bing-${y}${m}${d}`,
-        date: `${y}-${m}-${d}`,
-        title: (img.title || cleanDesc || '每日精选画报').slice(0, 24),
-        subtitle: cleanDesc || 'Bing 每日高清摄影',
-        credit: 'Bing 每日一图',
-        fit: 'contain',
-        imageUrl: `/api/preview/image?url=${encodeURIComponent(fullUrl)}`
-      });
+  const candidatePaths = [`editions/${todayStr}/manifest.json`, 'daily.json'];
+  for (const relPath of candidatePaths) {
+    for (const base of DAILY_EDITION_BASES) {
+      try {
+        const res = await fetchWithTimeout(base + relPath, 4000);
+        if (!res.ok) continue;
+        const manifest = await res.json();
+        if (manifest && Array.isArray(manifest.items) && manifest.items.length > 0) {
+          const items = manifest.items
+            .map((it, idx) => {
+              const rel = String(it.imagePath || '').replace(/^\/+/, '');
+              const target = rel ? `${base}${rel}` : it.imageUrl;
+              if (!target) return null;
+              return {
+                ...it,
+                id: it.id || `ai-${idx}`,
+                isAiEdition: true,
+                fit: it.fit || 'cover',
+                imageUrl: `/api/preview/image?url=${encodeURIComponent(target)}`
+              };
+            })
+            .filter(Boolean);
+          if (items.length > 0) {
+            const payload = {
+              updatedAt: new Date().toISOString(),
+              date: manifest.date || todayStr,
+              source: 'ai-daily-edition',
+              items
+            };
+            cache.gallery = { ts: now, date: todayStr, data: payload };
+            return payload;
+          }
+        }
+      } catch {
+        // try next mirror
+      }
     }
   }
 
-  const payload = {
+  return {
     updatedAt: new Date().toISOString(),
-    items
+    date: todayStr,
+    items: []
   };
-  if (items.length > 0) {
-    cache.gallery = { ts: now, data: payload };
-  }
-  return payload;
 }
 
 if (!fs.existsSync(path.join(distDir, 'index.html'))) {
@@ -374,7 +380,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   let filePath = null;
-  if (pathname.startsWith('/preview/')) {
+  if (pathname.startsWith('/daily-edition-local/')) {
+    filePath = resolveSafeFile(path.join(repoRoot, '.daily-edition-out'), pathname.slice('/daily-edition-local/'.length));
+  } else if (pathname.startsWith('/preview/')) {
     filePath = resolveSafeFile(previewDir, pathname.slice('/preview/'.length));
   } else {
     const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');

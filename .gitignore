@@ -1,6 +1,8 @@
 node_modules/
 web/dist/
 web/dist-single/
+.daily-edition-out/
+__pycache__/
 android-shell/.gradle/
 android-shell/app/build/
 android-shell/build/

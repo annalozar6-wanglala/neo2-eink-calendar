@@ -53,10 +53,11 @@ export function processImageDataForEink(imageData, mode = 'atkinson') {
   }
 
   const meanLum = len > 0 ? sumLum / len : 128;
-  // Adaptive TRMNL Gamma Lift: brighten dark images more aggressively for reflective e-paper
-  const gamma = meanLum < 95 ? 1.68 : (meanLum < 135 ? 1.48 : 1.32);
+  // High-key crisp ink-on-white illustrations (AI woodcut/sumi-e/line art) need minimal gamma lift so delicate strokes stay deep black
+  const isHighKeyInkArt = meanLum >= 195 && p92 >= 245;
+  const gamma = isHighKeyInkArt ? 1.06 : (meanLum < 95 ? 1.68 : (meanLum < 135 ? 1.48 : 1.32));
   const invGamma = 1 / gamma;
-  const shouldStretch = (p92 - p04) >= 24;
+  const shouldStretch = !isHighKeyInkArt && (p92 - p04) >= 24;
   const range = Math.max(1, p92 - p04);
 
   for (let i = 0; i < len; i += 1) {

@@ -1,6 +1,10 @@
-const GALLERY_CACHE_KEY = 'neo2_daily_gallery_v1';
+const GALLERY_CACHE_KEY = 'neo2_daily_gallery_v2';
 const GALLERY_TTL_MS = 30 * 60 * 1000;
-const GALLERY_TIMEOUT_MS = 12000;
+const GALLERY_TIMEOUT_MS = 10000;
+const CDN_DAILY_BASES = [
+  'https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
+  'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/'
+];
 
 export class DailyGalleryService {
   constructor({
@@ -15,6 +19,7 @@ export class DailyGalleryService {
     this._onUpdate = onUpdate;
     this._items = [];
     this._fetchedAtMs = 0;
+    this._cachedDate = '';
     this._loading = false;
     this._loadCache();
   }
@@ -23,14 +28,16 @@ export class DailyGalleryService {
     return {
       items: this._items.slice(),
       loading: this._loading,
-      fetchedAtMs: this._fetchedAtMs
+      fetchedAtMs: this._fetchedAtMs,
+      cachedDate: this._cachedDate
     };
   }
 
   async refresh({ force = false, dateStr = '' } = {}) {
     if (!this._fetch) return this.getSnapshot();
     const now = this._now();
-    if (!force && this._items.length > 0 && (now - this._fetchedAtMs) < GALLERY_TTL_MS) {
+    const dateMatched = !dateStr || this._cachedDate === dateStr;
+    if (!force && dateMatched && this._items.length > 0 && (now - this._fetchedAtMs) < GALLERY_TTL_MS) {
       return this.getSnapshot();
     }
 
@@ -38,20 +45,22 @@ export class DailyGalleryService {
     this._notify();
 
     try {
-      // 1. Primary: same-origin preview / backend gallery aggregator (Bing zh-CN 8-day + Wikimedia POTD)
+      // 1. Primary: same-origin NativeFeedProxy / LAN preview server AI Daily Edition
       const localItems = await this._tryFetchPreviewGallery(force);
       if (localItems && localItems.length > 0) {
         this._items = localItems;
         this._fetchedAtMs = this._now();
+        this._cachedDate = dateStr || localItems[0].date || '';
         this._saveCache();
         return this.getSnapshot();
       }
 
-      // 2. Fallback: direct browser CORS Wikimedia daily featured image
-      const wikiItems = await this._tryFetchWikiDirect(dateStr);
-      if (wikiItems && wikiItems.length > 0) {
-        this._items = wikiItems;
+      // 2. Fallback: direct CORS jsDelivr CDN (for standalone browser hosting without proxy)
+      const cdnItems = await this._tryFetchCdnDirect(dateStr);
+      if (cdnItems && cdnItems.length > 0) {
+        this._items = cdnItems;
         this._fetchedAtMs = this._now();
+        this._cachedDate = dateStr || cdnItems[0].date || '';
         this._saveCache();
       }
       return this.getSnapshot();
@@ -83,41 +92,48 @@ export class DailyGalleryService {
     }
   }
 
-  async _tryFetchWikiDirect(dateStr) {
-    const parts = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
-      ? dateStr.split('-')
-      : [
-          String(new Date().getFullYear()),
-          String(new Date().getMonth() + 1).padStart(2, '0'),
-          String(new Date().getDate()).padStart(2, '0')
-        ];
-    const url = `https://zh.wikipedia.org/api/rest_v1/feed/featured/${parts[0]}/${parts[1]}/${parts[2]}`;
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), GALLERY_TIMEOUT_MS) : null;
-    try {
-      const res = await this._fetch(url, { signal: ctrl ? ctrl.signal : undefined });
-      if (!res || !res.ok) return null;
-      const json = await res.json();
-      const wImg = json && json.image;
-      const src = wImg && (wImg.thumbnail?.source || wImg.image?.source);
-      if (!src) return null;
-      const desc = String(wImg.description?.text || '维基共享资源每日精选').replace(/<[^>]+>/g, '').trim();
-      return [
-        {
-          id: `wiki-${parts.join('')}`,
-          date: parts.join('-'),
-          title: desc.slice(0, 28) || '每日精选画报',
-          subtitle: desc.slice(0, 64),
-          credit: 'Wikimedia 每日图片',
-          imageUrl: src,
-          crossOrigin: true
-        }
-      ];
-    } catch {
+  async _tryFetchCdnDirect(dateStr) {
+    if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
       return null;
-    } finally {
-      if (timer !== null) clearTimeout(timer);
     }
+    const paths = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+      ? [`editions/${dateStr}/manifest.json`, 'daily.json']
+      : ['daily.json'];
+
+    for (let p = 0; p < paths.length; p += 1) {
+      for (let b = 0; b < CDN_DAILY_BASES.length; b += 1) {
+        const base = CDN_DAILY_BASES[b];
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+        try {
+          const res = await this._fetch(base + paths[p], { signal: ctrl ? ctrl.signal : undefined });
+          if (!res || !res.ok) continue;
+          const manifest = await res.json();
+          if (manifest && Array.isArray(manifest.items) && manifest.items.length > 0) {
+            return manifest.items
+              .map((it, idx) => {
+                const rel = String(it.imagePath || '').replace(/^\/+/, '');
+                const src = rel ? `${base}${rel}` : it.imageUrl;
+                if (!src) return null;
+                return {
+                  ...it,
+                  id: it.id || `ai-cdn-${idx}`,
+                  isAiEdition: true,
+                  fit: it.fit || 'cover',
+                  imageUrl: src,
+                  crossOrigin: true
+                };
+              })
+              .filter(Boolean);
+          }
+        } catch {
+          // try next mirror
+        } finally {
+          if (timer !== null) clearTimeout(timer);
+        }
+      }
+    }
+    return null;
   }
 
   _loadCache() {
@@ -129,6 +145,7 @@ export class DailyGalleryService {
       if (parsed && Array.isArray(parsed.items)) {
         this._items = parsed.items;
         this._fetchedAtMs = Number(parsed.fetchedAtMs || 0);
+        this._cachedDate = String(parsed.cachedDate || '');
       }
     } catch {
       // ignore
@@ -140,7 +157,11 @@ export class DailyGalleryService {
     try {
       this._storage.setRaw(
         GALLERY_CACHE_KEY,
-        JSON.stringify({ fetchedAtMs: this._fetchedAtMs, items: this._items })
+        JSON.stringify({
+          fetchedAtMs: this._fetchedAtMs,
+          cachedDate: this._cachedDate,
+          items: this._items
+        })
       );
     } catch {
       // ignore

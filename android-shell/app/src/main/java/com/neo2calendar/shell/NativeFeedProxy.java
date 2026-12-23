@@ -53,6 +53,11 @@ public class NativeFeedProxy {
 
     private static final Set<String> ALLOWED_IMAGE_HOSTS = new HashSet<>(
             Arrays.asList(
+                    "cdn.jsdelivr.net",
+                    "fastly.jsdelivr.net",
+                    "gcore.jsdelivr.net",
+                    "raw.githubusercontent.com",
+                    "annalozar6-wanglala.github.io",
                     "openaccess-cdn.clevelandart.org",
                     "cn.bing.com",
                     "www.bing.com",
@@ -62,6 +67,12 @@ public class NativeFeedProxy {
                     "upload.wikimedia.org"
             )
     );
+
+    private static final String[] DAILY_EDITION_BASES = new String[]{
+            "https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/",
+            "https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/",
+            "https://raw.githubusercontent.com/annalozar6-wanglala/neo2-eink-calendar/daily-edition/"
+    };
 
     private static final Pattern AI_KEYWORDS_RE = Pattern.compile(
             "(AI|大模型|LLM|GPT|Claude|Gemini|DeepSeek|OpenAI|Anthropic|英伟达|NVIDIA|算力|智能体|Agent|机器人|芯片|开源|模型|算法|科技|苹果|华为|谷歌|微软|特斯拉|量子|具身|多模态|推理|编程|Cursor|Copilot|Qwen|千问|豆包|Kimi|Manus)",
@@ -79,10 +90,30 @@ public class NativeFeedProxy {
 
     private final ExecutorService executor = Executors.newFixedThreadPool(8);
 
+    private static final class CachedImage {
+        final String mime;
+        final byte[] bytes;
+
+        CachedImage(String mime, byte[] bytes) {
+            this.mime = mime;
+            this.bytes = bytes;
+        }
+    }
+
+    private final Map<String, CachedImage> imageLruCache = Collections.synchronizedMap(
+            new java.util.LinkedHashMap<String, CachedImage>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CachedImage> eldest) {
+                    return size() > 12;
+                }
+            }
+    );
+
     private volatile String cachedNewsJson = null;
     private volatile long cachedNewsTs = 0L;
     private volatile String cachedGalleryJson = null;
     private volatile long cachedGalleryTs = 0L;
+    private volatile String cachedGalleryDate = "";
 
     public static final class RssItem {
         public final String title;
@@ -141,15 +172,20 @@ public class NativeFeedProxy {
 
     private WebResourceResponse handleGallery(boolean force) {
         long now = System.currentTimeMillis();
-        if (!force && cachedGalleryJson != null && (now - cachedGalleryTs) < GALLERY_CACHE_TTL_MS) {
+        String todayKey = getShanghaiDateString();
+        if (!force
+                && cachedGalleryJson != null
+                && todayKey.equals(cachedGalleryDate)
+                && (now - cachedGalleryTs) < GALLERY_CACHE_TTL_MS) {
             return jsonResponse(200, cachedGalleryJson, "max-age=600");
         }
         try {
-            String json = fetchDailyGalleryList();
+            String json = fetchDailyGalleryList(todayKey);
             JSONObject parsed = new JSONObject(json);
             if (parsed.optJSONArray("items") != null && parsed.optJSONArray("items").length() > 0) {
                 cachedGalleryJson = json;
                 cachedGalleryTs = now;
+                cachedGalleryDate = todayKey;
             }
             return jsonResponse(200, json, "max-age=600");
         } catch (Exception e) {
@@ -163,6 +199,19 @@ public class NativeFeedProxy {
     private WebResourceResponse handleImage(String targetRaw) {
         if (!isAllowedImageUrl(targetRaw)) {
             return textResponse(403, "Forbidden", "Image host not allowed");
+        }
+        CachedImage hit = imageLruCache.get(targetRaw);
+        if (hit != null) {
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "public, max-age=86400");
+            return new WebResourceResponse(
+                    hit.mime,
+                    null,
+                    200,
+                    "OK",
+                    headers,
+                    new ByteArrayInputStream(hit.bytes)
+            );
         }
         try {
             String currentUrl = targetRaw;
@@ -194,6 +243,7 @@ public class NativeFeedProxy {
                     if (bytes == null) {
                         return textResponse(413, "Payload Too Large", "Image too large");
                     }
+                    imageLruCache.put(targetRaw, new CachedImage(mime, bytes));
                     Map<String, String> headers = new HashMap<>();
                     headers.put("Cache-Control", "public, max-age=86400");
                     return new WebResourceResponse(
@@ -304,144 +354,102 @@ public class NativeFeedProxy {
         return payload.toString();
     }
 
-    private String fetchDailyGalleryList() throws Exception {
-        Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"));
-        String y = String.format(Locale.US, "%04d", cal.get(Calendar.YEAR));
-        String m = String.format(Locale.US, "%02d", cal.get(Calendar.MONTH) + 1);
-        String d = String.format(Locale.US, "%02d", cal.get(Calendar.DAY_OF_MONTH));
-        int dayOfYear = cal.get(Calendar.DAY_OF_YEAR);
-
-        String[] museumQueries = new String[]{
-                "q=ink+landscape+paper&has_image=1&cc0=1&limit=12",
-                "type=Print&q=woodblock&has_image=1&cc0=1&limit=12",
-                "type=Print&q=etching+landscape&has_image=1&cc0=1&limit=12",
-                "q=bamboo+ink&has_image=1&cc0=1&limit=12"
+    private String fetchDailyGalleryList(String todayDate) throws Exception {
+        // 1. Primary: Date-addressed AI Daily Edition (zero CDN branch-cache staleness)
+        String[] candidatePaths = new String[]{
+                "editions/" + todayDate + "/manifest.json",
+                "daily.json"
         };
-        String[] themeLabels = new String[]{
-                "水墨山水 · 馆藏",
-                "木刻版画 · 馆藏",
-                "风景蚀刻 · 馆藏",
-                "墨竹花鸟 · 馆藏"
-        };
-        int themeIdx = dayOfYear % museumQueries.length;
-        int skip = ((dayOfYear / museumQueries.length) % 4) * 3;
-        String cmaUrl = "https://openaccess-api.clevelandart.org/api/artworks/?"
-                + museumQueries[themeIdx] + "&skip=" + skip;
-        String themeCredit = themeLabels[themeIdx];
 
-        long deadlineMs = System.currentTimeMillis() + 6500L;
-
-        // Primary: Cleveland Museum of Art CC0 Ink / Woodblock / Etching (native E-Ink paper medium)
-        Future<String> cmaFuture = executor.submit(() -> fetchTextSafe(cmaUrl, 5000));
-        // Secondary fallback: China-direct cn.bing.com (only used if museum API returns empty)
-        Future<String> bingFuture = executor.submit(() -> fetchTextSafe(
-                "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=3&mkt=zh-CN",
-                FEED_TIMEOUT_MS
-        ));
-
-        String cmaText = awaitUntil(cmaFuture, deadlineMs);
-        JSONArray items = new JSONArray();
-
-        if (!cmaText.isEmpty()) {
-            try {
-                JSONObject cmaObj = new JSONObject(cmaText);
-                JSONArray dataArr = cmaObj.optJSONArray("data");
-                if (dataArr != null) {
-                    List<JSONObject> eligible = new ArrayList<>();
-                    for (int i = 0; i < dataArr.length(); i++) {
-                        JSONObject art = dataArr.optJSONObject(i);
-                        if (art == null) continue;
-                        JSONObject images = art.optJSONObject("images");
-                        JSONObject webImg = images != null ? images.optJSONObject("web") : null;
-                        if (webImg == null) continue;
-                        String imgUrl = webImg.optString("url", "").trim();
-                        if (!isAllowedImageUrl(imgUrl)) continue;
-                        int w = parsePositiveInt(webImg.optString("width", "0"));
-                        int h = parsePositiveInt(webImg.optString("height", "0"));
-                        if (w >= 400 && h >= 400) {
-                            double ratio = (double) w / (double) h;
-                            if (ratio < 0.52 || ratio > 1.80) continue;
-                        }
-                        eligible.add(art);
-                    }
-
-                    // Keep curated daily pick first (max 3 museum prints so gallery stays serene & focused)
-                    int pickLimit = Math.min(3, eligible.size());
-                    for (int i = 0; i < pickLimit; i++) {
-                        JSONObject art = eligible.get((dayOfYear + i) % eligible.size());
-                        JSONObject webImg = art.optJSONObject("images").optJSONObject("web");
-                        String imgUrl = webImg.optString("url", "").trim();
-                        String title = clip(art.optString("title", "馆藏版画").trim(), 28);
-                        String dateLabel = art.optString("creation_date", "").trim();
-                        String credit = !dateLabel.isEmpty() ? (themeCredit + " · " + clip(dateLabel, 14)) : themeCredit;
-
-                        JSONObject entry = new JSONObject();
-                        entry.put("id", "cma-" + art.optString("accession_number", String.valueOf(i)));
-                        entry.put("date", y + "-" + m + "-" + d);
-                        entry.put("title", title);
-                        entry.put("subtitle", art.optString("technique", themeCredit));
-                        entry.put("credit", credit);
-                        entry.put("fit", "contain");
-                        entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(imgUrl, "UTF-8"));
-                        items.put(entry);
-                    }
+        for (String relPath : candidatePaths) {
+            for (String base : DAILY_EDITION_BASES) {
+                int timeout = base.contains("raw.githubusercontent.com") ? OVERSEAS_TIMEOUT_MS : FEED_TIMEOUT_MS;
+                String raw = fetchTextSafe(base + relPath, timeout);
+                if (raw.isEmpty()) continue;
+                JSONArray parsedItems = parseDailyEditionManifest(raw, base);
+                if (parsedItems.length() > 0) {
+                    JSONObject payload = new JSONObject();
+                    payload.put("updatedAt", formatIsoNowUtc());
+                    payload.put("date", todayDate);
+                    payload.put("source", "ai-daily-edition");
+                    payload.put("items", parsedItems);
+                    return payload.toString();
                 }
-            } catch (Exception ignored) {
-                // fallback to Bing below
             }
         }
 
-        // Only fall back to Bing China if museum API produced zero artworks
-        if (items.length() == 0) {
-            String bingText = awaitUntil(bingFuture, Math.min(deadlineMs, System.currentTimeMillis() + 2500L));
-            if (!bingText.isEmpty()) {
-                try {
-                    JSONObject bingObj = new JSONObject(bingText);
-                    JSONArray images = bingObj.optJSONArray("images");
-                    if (images != null && images.length() > 0) {
-                        JSONObject img = images.optJSONObject(0);
-                        if (img != null) {
-                            String rawUrl = img.optString("url", "").trim();
-                            if (!rawUrl.isEmpty()) {
-                                String fullUrl = rawUrl.startsWith("http") ? rawUrl : "https://cn.bing.com" + rawUrl;
-                                String rawCopy = img.optString("copyright", "");
-                                String cleanDesc = rawCopy.replaceAll("\\s*\\(©[^)]*\\)\\s*$", "").trim();
-                                String title = img.optString("title", "").trim();
-                                if (title.isEmpty()) {
-                                    title = !cleanDesc.isEmpty() ? cleanDesc : "每日精选画报";
-                                }
-                                JSONObject entry = new JSONObject();
-                                entry.put("id", "bing-" + y + m + d);
-                                entry.put("date", y + "-" + m + "-" + d);
-                                entry.put("title", clip(title, 24));
-                                entry.put("subtitle", cleanDesc);
-                                entry.put("credit", "Bing 每日一图");
-                                entry.put("fit", "contain");
-                                entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(fullUrl, "UTF-8"));
-                                items.put(entry);
-                            }
-                        }
-                    }
-                } catch (Exception ignored) {
-                    // offline prints will be shown
-                }
-            }
-        } else {
-            bingFuture.cancel(true);
-        }
-
-        JSONObject payload = new JSONObject();
-        payload.put("updatedAt", formatIsoNowUtc());
-        payload.put("items", items);
-        return payload.toString();
+        // No published AI edition yet: return empty list so Web UI displays built-in curated museum & offline prints
+        JSONObject empty = new JSONObject();
+        empty.put("updatedAt", formatIsoNowUtc());
+        empty.put("date", todayDate);
+        empty.put("items", new JSONArray());
+        return empty.toString();
     }
 
-    private static int parsePositiveInt(String raw) {
+    public static JSONArray parseDailyEditionManifest(String rawJson, String mirrorBase) {
+        JSONArray out = new JSONArray();
+        if (rawJson == null || rawJson.trim().isEmpty()) return out;
         try {
-            return Integer.parseInt(raw == null ? "0" : raw.trim());
-        } catch (NumberFormatException e) {
-            return 0;
+            JSONObject manifest = new JSONObject(rawJson);
+            JSONArray rawItems = manifest.optJSONArray("items");
+            if (rawItems == null || rawItems.length() == 0) return out;
+            String normalizedBase = mirrorBase.endsWith("/") ? mirrorBase : (mirrorBase + "/");
+            String manifestDate = manifest.optString("date", "");
+
+            for (int i = 0; i < rawItems.length(); i++) {
+                JSONObject it = rawItems.optJSONObject(i);
+                if (it == null) continue;
+                String imagePath = it.optString("imagePath", "").trim();
+                String rawUrl = it.optString("imageUrl", "").trim();
+                String resolvedUrl;
+                if (!imagePath.isEmpty() && !imagePath.startsWith("http")) {
+                    String cleanRel = imagePath.startsWith("/") ? imagePath.substring(1) : imagePath;
+                    resolvedUrl = normalizedBase + cleanRel;
+                } else if (isAllowedImageUrl(rawUrl)) {
+                    resolvedUrl = rawUrl;
+                } else {
+                    continue;
+                }
+                if (!isAllowedImageUrl(resolvedUrl)) continue;
+
+                JSONObject entry = new JSONObject();
+                entry.put("id", it.optString("id", "ai-" + i));
+                entry.put("date", it.optString("date", manifestDate));
+                entry.put("title", clip(it.optString("title", "今日画报").trim(), 24));
+                entry.put("styleId", it.optString("styleId", ""));
+                entry.put("styleLabel", it.optString("styleLabel", "AI 画报"));
+                entry.put("moodTag", it.optString("moodTag", ""));
+                entry.put("credit", clip(it.optString("credit", "AI 今日策展").trim(), 28));
+                entry.put("recommendedDither", it.optString("recommendedDither", "grayscale16"));
+                entry.put("fit", it.optString("fit", "cover"));
+                entry.put("isAiEdition", true);
+                entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(resolvedUrl, "UTF-8"));
+
+                JSONObject quote = it.optJSONObject("quote");
+                if (quote != null && !quote.optString("text", "").trim().isEmpty()) {
+                    JSONObject qOut = new JSONObject();
+                    qOut.put("text", quote.optString("text", "").trim());
+                    qOut.put("author", quote.optString("author", "今日短札").trim());
+                    qOut.put("source", quote.optString("source", "江城纸墨").trim());
+                    entry.put("quote", qOut);
+                }
+                out.put(entry);
+            }
+        } catch (Exception ignored) {
+            return new JSONArray();
         }
+        return out;
+    }
+
+    private static String getShanghaiDateString() {
+        Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("Asia/Shanghai"));
+        return String.format(
+                Locale.US,
+                "%04d-%02d-%02d",
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.MONTH) + 1,
+                cal.get(Calendar.DAY_OF_MONTH)
+        );
     }
 
     private void pushUniqueNews(List<JSONObject> target, Set<String> seen, RssItem item, String tag) {

@@ -7,7 +7,7 @@
 - **日历主屏**：300 PPI 固定槽位大号时钟、公农历/24 节气/法定节假日调休（2025/2026 国务院数据）、周末与节假日高亮、月相与年度进度条、5 天天气（含昨天对比，默认武汉）、AI 科技速览与待办预览。
 - **待办**：3 日日程视野 + 触控待办清单（本地原子持久化 + JSON 备份导入导出 + 预留 Phase 3 乐观并发同步协议）。
 - **简报**：报纸版式 AI & 科技每日简报（量子位 / IT之家 / 少数派 / HN 聚合，支持来源筛选与摘要阅读）。
-- **画报**：单向历风格 + Bing 中国每日 8 张高清摄影 / Wikimedia 每日图片 + 16 级灰阶 / Atkinson 抖动双模式 + 离线水墨几何版画 + 天文月相 + 黄历宜忌。
+- **画报**：单向历风格 + **每日 AI 纸本画报（DeepSeek 文学策展 + Gemini 墨水屏专绘，自动混搭黑白木刻 / 极简水墨 / 钢笔线描 / 瑞士海报）** + 12 幅馆藏木刻水墨名作 + 6 幅离线 300 PPI 矢量版画 + 天文月相 + 黄历宜忌。
 - **Phase 2 专属 Android Kiosk APK (`android-shell/`)**：
   - `WebViewAssetLoader` 离线内嵌全量前端，断网冷启动秒开；
   - 内置 `NativeFeedProxy` 同源代理，无需自建服务器即可在 Neo 2 上直接拉取 **量子位/IT之家/少数派/HN 简报** 与 **Bing/Wikimedia 高清画报**（零 Canvas 跨域污染）；
@@ -56,6 +56,18 @@ base64 -w 0 neo2-release.jks
 - `NEO2_KEY_PASSWORD`
 
 重新触发 Workflow 后将自动产出正式签名版 `neo2-eink-calendar-release.apk`。
+
+## 每日 AI 纸本画报配置（DeepSeek + Gemini · 零服务器方案）
+
+本仓库已配置 [.github/workflows/daily-gallery.yml](.github/workflows/daily-gallery.yml)，每天北京时间 **06:30** 自动根据武汉实时天气、农历节气、月相、周末/节假日状态与今日科技风向，调用 DeepSeek 策展文案与画稿提示词、调用 Gemini 生成 300 PPI 纯白底高反差黑白插画，并发布至独立 `daily-edition` 分支供 Neo 2 通过国内直连 CDN 秒开。
+
+### 开启步骤（只需配 2 个 Secret）
+
+1. 确保仓库为 **Public（公开）**（`cdn.jsdelivr.net` 需要公开仓库才能免密直连分发图片）。
+2. 打开仓库 **Settings → Secrets and variables → Actions → New repository secret**，添加：
+   - `DEEPSEEK_API_KEY`：DeepSeek API Key（用于每日文学选句、短札创作与墨水屏画稿导演；若未填则自动回退到 Gemini 文本模型）
+   - `GEMINI_API_KEY`：Google AI Studio Gemini API Key（用于原生生成 5:4 纯白底纸本黑白画稿）
+3. 进入仓库 **Actions → Generate Daily AI E-Ink Gallery → Run workflow** 手动触发一次，约 30 秒即可看到今日 2 幅自动混搭画报发布完成！
 
 ## 安装到 iReader Neo 2
 

@@ -1,0 +1,138 @@
+name: Generate Daily AI E-Ink Gallery
+
+on:
+  schedule:
+    # 06:30 AM Asia/Shanghai (22:30 UTC) every day
+    - cron: '30 22 * * *'
+  workflow_dispatch:
+    inputs:
+      target_date:
+        description: 'Optional YYYY-MM-DD (defaults to today in Asia/Shanghai)'
+        required: false
+        default: ''
+      style_override:
+        description: 'Visual style (auto mixes woodcut / sumie / pen_ink / swiss_poster)'
+        required: false
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - sumie
+          - woodcut
+          - pen_ink
+          - swiss_poster
+      art_count:
+        description: 'Number of daily editions to generate (1-3)'
+        required: false
+        type: choice
+        default: '2'
+        options:
+          - '2'
+          - '1'
+          - '3'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-gallery-edition
+  cancel-in-progress: false
+
+jobs:
+  generate-daily-gallery:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v4
+        with:
+          path: main-repo
+
+      - name: Checkout existing daily-edition branch (if present)
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: daily-edition
+          path: edition-branch
+          fetch-depth: 1
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: main-repo/web/package-lock.json
+
+      - name: Setup Python & Pillow for E-Ink PNG optimization
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install lightweight dependencies
+        run: |
+          npm --prefix main-repo/web ci --omit=dev
+          python3 -m pip install --quiet pillow
+
+      - name: Prepare edition output directory
+        run: |
+          mkdir -p edition-out/editions
+          if [ -d edition-branch/editions ]; then
+            cp -R edition-branch/editions/. edition-out/editions/
+          fi
+
+      - name: Generate today's AI E-Ink gallery (DeepSeek + Gemini)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL || 'deepseek-chat' }}
+          GEMINI_IMAGE_MODEL: ${{ vars.GEMINI_IMAGE_MODEL || '' }}
+          CITY_NAME: ${{ vars.CITY_NAME || '武汉' }}
+          CITY_LAT: ${{ vars.CITY_LAT || '30.5928' }}
+          CITY_LON: ${{ vars.CITY_LON || '114.3055' }}
+          TARGET_DATE: ${{ github.event.inputs.target_date || '' }}
+          STYLE_OVERRIDE: ${{ github.event.inputs.style_override || 'auto' }}
+          ART_COUNT: ${{ github.event.inputs.art_count || '2' }}
+          OUTPUT_DIR: ${{ github.workspace }}/edition-out
+        run: |
+          node main-repo/scripts/generate-daily-gallery.mjs
+
+      - name: Publish to orphan daily-edition branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd edition-out
+          git init -b daily-edition
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          TODAY_DATE=$(node -e "console.log(JSON.parse(require('fs').readFileSync('daily.json','utf8')).date)")
+          git commit -m "chore(gallery): publish AI daily edition ${TODAY_DATE}"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin daily-edition:daily-edition
+          echo "PUBLISHED_DATE=${TODAY_DATE}" >> "$GITHUB_ENV"
+
+      - name: Purge jsDelivr CDN cache for immediate refresh
+        continue-on-error: true
+        run: |
+          curl -fsS --max-time 8 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@daily-edition/daily.json" || true
+          curl -fsS --max-time 8 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@daily-edition/editions/${PUBLISHED_DATE}/manifest.json" || true
+
+      - name: Write Edition Summary
+        run: |
+          node -e '
+            const fs = require("fs");
+            const data = JSON.parse(fs.readFileSync("edition-out/daily.json", "utf8"));
+            const lines = [
+              `## 今日 AI 纸本画报 (${data.date})`,
+              `- **城市天气**: ${data.weatherSummary || data.city}`,
+              `- **策展模型**: \`${data.generator.textModel}\` + \`${data.generator.imageModel}\``,
+              ""
+            ];
+            data.items.forEach((it, idx) => {
+              lines.push(`### 第 ${idx + 1} 幅：${it.title}（${it.styleLabel}）`);
+              lines.push(`- **情绪标签**: ${it.moodTag}`);
+              lines.push(`- **配文**: 「${it.quote.text}」 —— ${it.quote.author} · ${it.quote.source}`);
+              lines.push(`- **图片路径**: \`${it.imagePath}\``);
+              lines.push("");
+            });
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
+          '

@@ -103,7 +103,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     todoFilter: 'all',
     newsSourceFilter: 'all',
     galleryOffset: 0,
-    ditherMode: 'atkinson',
+    ditherMode: null,
     runtimeState: bridge.getRuntimeState().state || 'ACTIVE',
     events: []
   };
@@ -297,8 +297,11 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
           if (state.activeTab === tab.id) return;
           state.activeTab = tab.id;
           renderAll();
-          if (tab.id === 'gallery' && galleryService.getSnapshot().items.length === 0) {
-            galleryService.refresh({ force: true, dateStr: todayDateStr });
+          if (tab.id === 'gallery') {
+            const gSnap = galleryService.getSnapshot();
+            if (gSnap.items.length === 0 || gSnap.cachedDate !== todayDateStr) {
+              galleryService.refresh({ force: true, dateStr: todayDateStr });
+            }
           }
         }
       }, [
@@ -366,10 +369,12 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
         galleryFeed: galleryService.getSnapshot(),
         onShiftGallery: (delta) => {
           state.galleryOffset += delta;
+          state.ditherMode = null;
           renderActiveView();
         },
-        onToggleDitherMode: () => {
-          state.ditherMode = state.ditherMode === 'atkinson' ? 'grayscale16' : 'atkinson';
+        onToggleDitherMode: (currentEffective) => {
+          const cur = currentEffective || state.ditherMode || 'atkinson';
+          state.ditherMode = cur === 'atkinson' ? 'grayscale16' : 'atkinson';
           renderActiveView();
         },
         onRefreshGallery: () => {
@@ -449,7 +454,9 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
       if (nextParts.dateChanged && !dateOverride) {
         state.viewYear = nextParts.year;
         state.viewMonth = nextParts.month;
+        state.galleryOffset = 0;
         renderAll();
+        galleryService.refresh({ force: false, dateStr: todayDateStr });
         return;
       }
       if (state.activeTab === 'calendar') {

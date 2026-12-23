@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { processImageDataForEink } from '../src/core/eink-dither.js';
 import { NewsService } from '../src/core/news.js';
+import { DailyGalleryService } from '../src/core/gallery-feed.js';
 import { StorageManager } from '../src/core/storage.js';
+import { renderGalleryView } from '../src/views/gallery-view.js';
 
 function createMemBackend() {
   const map = new Map();
@@ -80,5 +82,60 @@ describe('eink-dither.js & news.js', () => {
     // Reload from cache without fetching
     const svc2 = new NewsService({ storage: new StorageManager(backend), fetchFn: vi.fn() });
     expect(svc2.getSnapshot().items).toHaveLength(2);
+  });
+
+  it('loads AI daily gallery edition with contextual quote and renders it first in gallery view', async () => {
+    const backend = createMemBackend();
+    const fetchFn = vi.fn(async (url) => {
+      if (String(url).startsWith('/api/preview/gallery')) {
+        return {
+          ok: true,
+          json: async () => ({
+            date: '2026-12-23',
+            items: [
+              {
+                id: 'ai-2026-12-23-1',
+                date: '2026-12-23',
+                title: '冬晴残荷',
+                styleId: 'sumie',
+                styleLabel: '极简水墨',
+                credit: 'AI 极简水墨 · 武汉冬晴',
+                recommendedDither: 'grayscale16',
+                fit: 'cover',
+                isAiEdition: true,
+                imageUrl: '/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net%2Ftest.png',
+                quote: {
+                  text: '江城冬晴微冷，窗边一盏清茶足以安顿今日。',
+                  author: '今日短札',
+                  source: '武汉 · 冬月十五'
+                }
+              }
+            ]
+          })
+        };
+      }
+      return { ok: false };
+    });
+
+    const svc = new DailyGalleryService({ storage: new StorageManager(backend), fetchFn });
+    const snap = await svc.refresh({ force: true, dateStr: '2026-12-23' });
+    expect(snap.items).toHaveLength(1);
+    expect(snap.cachedDate).toBe('2026-12-23');
+
+    const root = document.createElement('div');
+    renderGalleryView(root, {
+      todayDateStr: '2026-12-23',
+      galleryOffset: 0,
+      ditherMode: null,
+      galleryFeed: snap,
+      onShiftGallery: () => {},
+      onToggleDitherMode: () => {}
+    });
+
+    expect(root.querySelector('.gallery-art-title')?.textContent).toBe('冬晴残荷');
+    expect(root.querySelector('.gallery-art-sub')?.textContent).toBe('AI 极简水墨');
+    expect(root.querySelector('.gallery-mode-btn')?.textContent).toBe('水墨');
+    expect(root.querySelector('.gallery-quote-text')?.textContent).toBe('「江城冬晴微冷，窗边一盏清茶足以安顿今日。」');
+    expect(root.querySelector('.gallery-quote-author')?.textContent).toBe('—— 今日短札 · 武汉 · 冬月十五');
   });
 });

@@ -14,6 +14,8 @@ public class NativeFeedProxyTest {
 
     @Test
     public void imageProxyAllowlistBlocksUntrustedHostsAndHttp() {
+        assertTrue(NativeFeedProxy.isAllowedImageUrl("https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/editions/2026-12-23/art-1.png"));
+        assertTrue(NativeFeedProxy.isAllowedImageUrl("https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/editions/2026-12-23/art-1.png"));
         assertTrue(NativeFeedProxy.isAllowedImageUrl("https://openaccess-cdn.clevelandart.org/1982.34/1982.34_web.jpg"));
         assertTrue(NativeFeedProxy.isAllowedImageUrl("https://www.bing.com/th?id=OHR.Test_1920x1080.jpg"));
         assertTrue(NativeFeedProxy.isAllowedImageUrl("https://cn.bing.com/th?id=OHR.Test.jpg"));
@@ -57,5 +59,32 @@ public class NativeFeedProxyTest {
         assertEquals("I1", out.get(1).getString("title"));
         assertEquals("H1", out.get(2).getString("title"));
         assertEquals("Q2", out.get(3).getString("title"));
+    }
+
+    @Test
+    public void parseDailyEditionManifestRewritesImageUrlAndPreservesQuote() throws Exception {
+        String raw = "{"
+                + "\"date\":\"2026-12-23\","
+                + "\"items\":[{"
+                + "  \"id\":\"ai-2026-12-23-1\","
+                + "  \"title\":\"冬晴残荷\","
+                + "  \"styleId\":\"sumie\","
+                + "  \"styleLabel\":\"极简水墨\","
+                + "  \"credit\":\"AI 极简水墨 · 武汉冬晴\","
+                + "  \"recommendedDither\":\"grayscale16\","
+                + "  \"imagePath\":\"editions/2026-12-23/art-1.png\","
+                + "  \"quote\":{\"text\":\"冬日江城晴冷，正宜温茶半盏。\",\"author\":\"今日短札\",\"source\":\"武汉 · 冬月十五\"}"
+                + "}]"
+                + "}";
+        org.json.JSONArray parsed = NativeFeedProxy.parseDailyEditionManifest(
+                raw,
+                "https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/"
+        );
+        assertEquals(1, parsed.length());
+        JSONObject item = parsed.getJSONObject(0);
+        assertEquals("冬晴残荷", item.getString("title"));
+        assertTrue(item.getBoolean("isAiEdition"));
+        assertTrue(item.getString("imageUrl").startsWith("/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net"));
+        assertEquals("冬日江城晴冷，正宜温茶半盏。", item.getJSONObject("quote").getString("text"));
     }
 }
