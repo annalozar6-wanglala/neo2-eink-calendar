@@ -149,4 +149,60 @@ describe('eink-dither.js & news.js', () => {
     });
     expect(root.querySelector('.gallery-art-sub')?.textContent).toBe('离线版画');
   });
+
+  it('mounts inline imageDataUrl AFTER DOM attachment and replaces fallback SVG on load', () => {
+    const loadedSrcs = [];
+    const OrigImage = globalThis.Image;
+    class FakeImage {
+      constructor() {
+        this.naturalWidth = 660;
+        this.naturalHeight = 540;
+        this.onload = null;
+        this.onerror = null;
+      }
+      set src(val) {
+        this._src = val;
+        loadedSrcs.push(val);
+        if (typeof this.onload === 'function') {
+          this.onload();
+        }
+      }
+      get src() {
+        return this._src;
+      }
+    }
+    globalThis.Image = FakeImage;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      const sampleDataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+      renderGalleryView(host, {
+        todayDateStr: '2026-12-23',
+        galleryOffset: 0,
+        ditherMode: null,
+        galleryFeed: {
+          items: [
+            {
+              id: 'ai-inline-1',
+              date: '2026-12-23',
+              title: '江岸候渡',
+              styleLabel: '钢笔线描',
+              isAiEdition: true,
+              imageDataUrl: sampleDataUrl,
+              imageUrl: ''
+            }
+          ]
+        },
+        onShiftGallery: () => {},
+        onToggleDitherMode: () => {}
+      });
+      expect(loadedSrcs[0]).toBe(sampleDataUrl);
+      const stage = host.querySelector('.gallery-art-stage');
+      expect(stage.querySelector('svg')).toBeNull();
+      expect(stage.querySelector('canvas.gallery-eink-canvas, img.gallery-fallback-img')).not.toBeNull();
+    } finally {
+      host.remove();
+      globalThis.Image = OrigImage;
+    }
+  });
 });

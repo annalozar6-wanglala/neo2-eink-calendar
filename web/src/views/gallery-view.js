@@ -128,8 +128,11 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
   const attempts = buildCandidateAttempts(item);
   if (attempts.length === 0) return;
 
+  const initiallyConnected = stage.isConnected;
+  const isStale = () => initiallyConnected && !stage.isConnected;
+
   const tryAttempt = (idx) => {
-    if (!stage.isConnected || idx >= attempts.length) return;
+    if (isStale() || idx >= attempts.length) return;
     const { url, useCors, directImg, label } = attempts[idx];
     const shortTag = label === 'inline-data' ? 'inline-data' : `${label}:${url.slice(0, 64)}`;
     const img = new Image();
@@ -137,7 +140,7 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
       img.crossOrigin = 'anonymous';
     }
     img.onload = () => {
-      if (!stage.isConnected) return;
+      if (isStale()) return;
       stage.textContent = '';
       if (!directImg) {
         const ok = renderEinkCanvas(img, canvas, ditherMode, { fit: item.fit || 'cover' });
@@ -157,7 +160,7 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
       stage.appendChild(fallbackImg);
     };
     img.onerror = () => {
-      if (!stage.isConnected) return;
+      if (isStale()) return;
       pushGalleryDiag(`IMG FAIL [${shortTag}]`);
       if (idx + 1 < attempts.length) {
         tryAttempt(idx + 1);
@@ -199,7 +202,7 @@ export function renderGalleryView(container, ctx) {
   const lunar = getDayLunarInfo(y, m, d);
 
   const aiLive = (galleryFeed && Array.isArray(galleryFeed.items) ? galleryFeed.items : [])
-    .filter((it) => it && it.imageUrl)
+    .filter((it) => it && (it.imageDataUrl || it.imageUrl))
     .map((it) => ({ kind: 'live', ...it }));
   const singleOfflinePrint = getDailyGalleryItem(todayDateStr);
 
@@ -221,9 +224,7 @@ export function renderGalleryView(container, ctx) {
   const quote = activeItem.quote && activeItem.quote.text ? activeItem.quote : OFFLINE_QUOTES[qIdx];
 
   const artStage = h('div', { className: 'gallery-art-stage' });
-  if (activeItem.kind === 'live') {
-    mountLiveArtwork(artStage, activeItem, effectiveDither, singleOfflinePrint);
-  } else {
+  if (activeItem.kind !== 'live') {
     artStage.appendChild(buildArtSvg(activeItem));
   }
 
@@ -304,4 +305,9 @@ export function renderGalleryView(container, ctx) {
   ]);
 
   container.appendChild(h('div', { className: 'gallery-view' }, [frame, editorial]));
+
+  // Mount live AI artwork AFTER artStage is attached to container/DOM so stage.isConnected is true
+  if (activeItem.kind === 'live') {
+    mountLiveArtwork(artStage, activeItem, effectiveDither, singleOfflinePrint);
+  }
 }
