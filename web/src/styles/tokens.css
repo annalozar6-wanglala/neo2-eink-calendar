@@ -1,0 +1,82 @@
+/* ==========================================================================
+   6-Level E-Ink Grayscale Tokens & 300 PPI Editorial Typography
+   Strictly ZERO gradients, shadows, blur, transitions, or animations.
+   ========================================================================== */
+:root {
+  /* 6-level grayscale palette (Spec 2.2) */
+  --ink-paper: #FFFFFF;
+  --ink-black: #000000;
+  --ink-dark: #222222;
+  --ink-muted: #555555;
+  --ink-line: #888888;
+  --ink-tint: #E5E5E5;
+
+  /* Editorial font stacks (100% local system fonts, zero network fonts) */
+  --font-sans: "DIN Alternate", "Helvetica Neue", "Arial", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  --font-serif: "Songti SC", "Noto Serif CJK SC", "STSong", "SimSun", Georgia, serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+
+  /* Physical ergonomics baseline (536 x 724 CSS px = 90.6 x 122.4 mm @ DPR 2) */
+  --nav-height: 48px;
+  --topbar-height: 48px;
+  --touch-min: 48px;
+  --border-heavy: 2px solid var(--ink-black);
+  --border-med: 1.5px solid var(--ink-black);
+  --border-thin: 1px solid var(--ink-line);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  /* Explicitly ban E-Ink unfriendly visual effects */
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transition: none !important;
+  animation: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--ink-paper);
+  color: var(--ink-black);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+  user-select: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: var(--ink-black);
+  background: var(--ink-paper);
+  border-radius: 0;
+}
+
+button {
+  cursor: pointer;
+  border: var(--border-med);
+  min-height: var(--touch-min);
+}
+
+button:active {
+  background-color: var(--ink-black);
+  color: var(--ink-paper);
+}
+
+/* Tabular fixed-width clock slots (prevents horizontal jitter on fallback fonts) */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}

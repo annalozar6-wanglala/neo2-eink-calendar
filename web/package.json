@@ -1,0 +1,21 @@
+{
+  "name": "neo2-eink-calendar-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "build": "vite build && vite build --config vite.singlefile.config.js",
+    "test:artifacts": "node ../scripts/test-artifacts.mjs",
+    "preview:lan": "node ../scripts/preview-lan.mjs"
+  },
+  "dependencies": {
+    "lunar-javascript": "1.7.9"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0",
+    "vite": "6.3.5",
+    "vitest": "3.2.4"
+  }
+}

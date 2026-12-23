@@ -1,0 +1,655 @@
+/* ==========================================================================
+   Views (Agenda, Focus, Gallery), Settings Drawer, & Experimental Redraw
+   ========================================================================== */
+
+.view-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: var(--border-heavy);
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+}
+
+.section-heading-title {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.section-heading-meta {
+  font-size: 15px;
+  color: var(--ink-muted);
+}
+
+/* ---------------- Agenda & Todo View ---------------- */
+.agenda-day-card {
+  border: 1.5px solid var(--ink-black);
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.agenda-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.agenda-event-item {
+  font-size: 17px;
+  padding: 3px 0;
+  border-top: 1px solid var(--ink-tint);
+}
+
+.agenda-empty-hint {
+  font-size: 15px;
+  color: var(--ink-muted);
+}
+
+.conflict-box {
+  border: 2.5px solid var(--ink-black);
+  background: var(--ink-tint);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.conflict-title {
+  font-size: 16px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.conflict-detail {
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+
+.conflict-actions {
+  display: flex;
+}
+
+.conflict-actions button {
+  flex: 1 1 50%;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 700;
+  margin-right: 8px;
+}
+
+.conflict-actions button:last-child {
+  margin-right: 0;
+}
+
+.todo-add-bar {
+  display: flex;
+  margin-bottom: 8px;
+}
+
+.todo-input {
+  flex: 1 1 auto;
+  min-height: 48px;
+  padding: 0 12px;
+  font-size: 18px;
+  border: 2px solid var(--ink-black);
+  margin-right: 8px;
+}
+
+.todo-add-btn {
+  min-width: 84px;
+  padding: 0 14px;
+  font-size: 17px;
+  font-weight: 800;
+  background: var(--ink-black);
+  color: var(--ink-paper);
+  border: 2px solid var(--ink-black);
+}
+
+.quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.quick-chip {
+  min-height: 36px;
+  padding: 2px 10px;
+  font-size: 15px;
+  font-weight: 600;
+  border: 1.5px solid var(--ink-black);
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
+
+.todo-filter-bar {
+  display: flex;
+  margin-bottom: 8px;
+}
+
+.filter-btn {
+  min-height: 38px;
+  padding: 2px 12px;
+  font-size: 15px;
+  font-weight: 700;
+  border: 1.5px solid var(--ink-black);
+  margin-right: 6px;
+}
+
+.filter-btn.active {
+  background: var(--ink-black);
+  color: var(--ink-paper);
+}
+
+.todo-list {
+  list-style: none;
+}
+
+.todo-row {
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--ink-line);
+  padding: 6px 2px;
+}
+
+.todo-check-btn {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+}
+
+.todo-checkbox-box {
+  width: 24px;
+  height: 24px;
+  border: 2.5px solid var(--ink-black);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.todo-checkbox-box.checked {
+  background: var(--ink-black);
+  color: var(--ink-paper);
+}
+
+.todo-row-title {
+  flex: 1 1 auto;
+  font-size: 19px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.todo-row.done .todo-row-title {
+  text-decoration: line-through;
+  color: var(--ink-muted);
+}
+
+.todo-sync-tag {
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid var(--ink-black);
+  padding: 1px 5px;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.todo-del-btn {
+  min-width: 48px;
+  min-height: 48px;
+  border: none;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-left: 4px;
+}
+
+/* ---------------- Focus Pomodoro View ---------------- */
+.focus-view {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 20px;
+}
+
+.focus-header {
+  text-align: center;
+}
+
+.focus-kicker {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--ink-muted);
+  margin-bottom: 6px;
+}
+
+.focus-status {
+  font-size: 20px;
+  font-weight: 800;
+  border: 2px solid var(--ink-black);
+  padding: 3px 14px;
+  display: inline-block;
+}
+
+.focus-dial {
+  text-align: center;
+  width: 100%;
+  max-width: 440px;
+}
+
+.focus-remaining {
+  font-size: 96px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.focus-unit {
+  font-size: 24px;
+  font-weight: 700;
+  margin-left: 6px;
+  color: var(--ink-dark);
+}
+
+.focus-end-note {
+  margin-top: 10px;
+  font-size: 16px;
+  color: var(--ink-muted);
+}
+
+.focus-segments {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  grid-gap: 6px;
+  width: 100%;
+}
+
+.focus-seg {
+  height: 18px;
+  border: 2px solid var(--ink-black);
+  background: var(--ink-paper);
+}
+
+.focus-seg.filled {
+  background: var(--ink-black);
+}
+
+.focus-controls {
+  width: 100%;
+  max-width: 460px;
+}
+
+.focus-presets {
+  display: flex;
+  margin-bottom: 12px;
+}
+
+.focus-preset-btn {
+  flex: 1 1 33.3%;
+  min-height: 48px;
+  font-size: 17px;
+  font-weight: 700;
+  margin-right: 8px;
+}
+
+.focus-preset-btn:last-child {
+  margin-right: 0;
+}
+
+.focus-preset-btn.active {
+  background: var(--ink-black);
+  color: var(--ink-paper);
+}
+
+.focus-actions {
+  display: flex;
+}
+
+.focus-primary-btn {
+  flex: 2 1 66%;
+  min-height: 54px;
+  font-size: 20px;
+  font-weight: 800;
+  background: var(--ink-black);
+  color: var(--ink-paper);
+  border: 2px solid var(--ink-black);
+  margin-right: 10px;
+}
+
+.focus-reset-btn {
+  flex: 1 1 34%;
+  min-height: 54px;
+  font-size: 18px;
+  font-weight: 700;
+  border: 2px solid var(--ink-black);
+}
+
+/* ---------------- Gallery (Editorial One-Way Calendar) View ---------------- */
+.gallery-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 18px;
+}
+
+.gallery-frame {
+  flex: 0 0 50%;
+  min-height: 0;
+  border: 2.5px solid var(--ink-black);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  background: var(--ink-paper);
+}
+
+.gallery-art-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+}
+
+.gallery-art-stage svg {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  display: block;
+}
+
+.gallery-caption-bar {
+  border-top: 1.5px solid var(--ink-black);
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+}
+
+.gallery-art-title {
+  font-family: var(--font-serif);
+  font-weight: 700;
+}
+
+.gallery-switch-group {
+  display: flex;
+}
+
+.gallery-switch-btn {
+  min-width: 44px;
+  min-height: 34px;
+  height: 34px;
+  font-size: 15px;
+  font-weight: 700;
+  margin-left: 6px;
+}
+
+.gallery-editorial {
+  flex: 1 1 50%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-top: 14px;
+}
+
+.gallery-date-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 1.5px solid var(--ink-black);
+  padding-bottom: 8px;
+}
+
+.gallery-day-giant {
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.gallery-date-meta {
+  text-align: right;
+  font-family: var(--font-serif);
+  font-size: 17px;
+}
+
+.gallery-quote-block {
+  padding: 10px 0;
+}
+
+.gallery-quote-text {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ink-black);
+}
+
+.gallery-quote-author {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+.gallery-huangli {
+  border-top: 1px solid var(--ink-line);
+  padding-top: 8px;
+  font-size: 15px;
+  display: flex;
+  flex-direction: column;
+}
+
+.huangli-row {
+  display: flex;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+
+.huangli-tag {
+  display: inline-block;
+  width: 24px;
+  text-align: center;
+  font-weight: 800;
+  border: 1.5px solid var(--ink-black);
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+.huangli-tag.ji {
+  background: var(--ink-black);
+  color: var(--ink-paper);
+}
+
+/* Landscape adaptation for Gallery */
+#app.layout-landscape .gallery-view {
+  flex-direction: row;
+}
+
+#app.layout-landscape .gallery-frame {
+  flex: 0 0 48%;
+  margin-right: 16px;
+}
+
+#app.layout-landscape .gallery-editorial {
+  flex: 1 1 52%;
+  padding-top: 0;
+}
+
+/* ---------------- Settings Drawer ---------------- */
+.modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--ink-paper);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-backdrop.hidden {
+  display: none;
+}
+
+.modal-header {
+  height: 52px;
+  padding: 0 14px;
+  border-bottom: var(--border-heavy);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.modal-title {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.modal-close-btn {
+  min-width: 72px;
+  min-height: 40px;
+  height: 40px;
+  font-size: 16px;
+  font-weight: 800;
+  background: var(--ink-black);
+  color: var(--ink-paper);
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 16px 28px;
+}
+
+.settings-group {
+  border-bottom: 1.5px solid var(--ink-black);
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+}
+
+.settings-group-title {
+  font-size: 17px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.settings-note {
+  font-size: 15px;
+  color: var(--ink-muted);
+  margin-bottom: 8px;
+}
+
+.city-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.city-btn {
+  min-height: 42px;
+  padding: 0 12px;
+  font-size: 16px;
+  font-weight: 700;
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
+
+.city-btn.active {
+  background: var(--ink-black);
+  color: var(--ink-paper);
+}
+
+.settings-inline-row {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.settings-input {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 16px;
+  border: 1.5px solid var(--ink-black);
+  margin-right: 6px;
+}
+
+.settings-btn {
+  min-height: 46px;
+  padding: 0 14px;
+  font-size: 16px;
+  font-weight: 700;
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+
+.settings-btn.primary {
+  background: var(--ink-black);
+  color: var(--ink-paper);
+}
+
+.settings-textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  border: 1.5px solid var(--ink-black);
+  margin: 8px 0;
+}
+
+.diag-table {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-dark);
+  word-break: break-all;
+}
+
+/* ---------------- Experimental Full-Screen Redraw Overlay ---------------- */
+.redraw-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9999;
+  pointer-events: none;
+  display: none;
+}
+
+.redraw-overlay.phase-black {
+  display: block;
+  background: #000000;
+}
+
+.redraw-overlay.phase-white {
+  display: block;
+  background: #FFFFFF;
+}

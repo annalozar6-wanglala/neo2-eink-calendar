@@ -1,0 +1,287 @@
+openapi: 3.0.3
+info:
+  title: Neo 2 E-Ink Calendar Backend API
+  version: 1.0.0
+  description: Shared REST/JSON contract between Phase 1 Web Frontend and Phase 3 Spring Boot Backend.
+servers:
+  - url: https://calendar.example.local
+security:
+  - BearerAuth: []
+paths:
+  /api/v1/dashboard:
+    get:
+      summary: Bounded concurrent dashboard aggregation
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: lat
+          in: query
+          required: false
+          schema:
+            type: number
+            default: 30.5928
+        - name: lon
+          in: query
+          required: false
+          schema:
+            type: number
+            default: 114.3055
+        - name: tz
+          in: query
+          required: false
+          schema:
+            type: string
+            default: Asia/Shanghai
+      responses:
+        '200':
+          description: Aggregated dashboard payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardResponse'
+        '401':
+          description: Unauthorized
+  /api/v1/todos:
+    post:
+      summary: Idempotent create todo
+      parameters:
+        - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodoCreateRequest'
+      responses:
+        '200':
+          description: Created or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoItem'
+  /api/v1/todos/{id}:
+    patch:
+      summary: Optimistic-concurrency explicit patch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/OperationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodoPatchRequest'
+      responses:
+        '200':
+          description: Patched todo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoItem'
+        '409':
+          description: Version or field conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoConflictResponse'
+        '412':
+          description: Precondition Failed (If-Match version mismatch)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoConflictResponse'
+    delete:
+      summary: Optimistic-concurrency tombstone delete
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/OperationId'
+      responses:
+        '200':
+          description: Tombstone entity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoItem'
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoConflictResponse'
+        '412':
+          description: Precondition Failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodoConflictResponse'
+  /api/v1/gallery/current:
+    get:
+      summary: Authenticated dithered grayscale gallery image stream
+      responses:
+        '200':
+          description: Binary image stream (PNG/JPEG/WebP, <= 2MB)
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+      description: Quoted integer baseVersion e.g. "3"
+    OperationId:
+      name: X-Operation-Id
+      in: header
+      required: true
+      schema:
+        type: string
+      description: Client-generated idempotency UUID per mutation
+  schemas:
+    TodoItem:
+      type: object
+      required: [id, title, done, priority, version, updatedAt, deleted]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        done:
+          type: boolean
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 3
+        version:
+          type: integer
+          minimum: 1
+        updatedAt:
+          type: string
+          format: date-time
+        deleted:
+          type: boolean
+    TodoCreateRequest:
+      type: object
+      required: [id, title]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        done:
+          type: boolean
+          default: false
+        priority:
+          type: integer
+          default: 1
+    TodoPatchRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        done:
+          type: boolean
+        priority:
+          type: integer
+    TodoConflictResponse:
+      type: object
+      required: [serverTodo, reason]
+      properties:
+        serverTodo:
+          $ref: '#/components/schemas/TodoItem'
+        reason:
+          type: string
+    CalendarEvent:
+      type: object
+      required: [instanceId, uid, title, allDay, start, end]
+      properties:
+        instanceId:
+          type: string
+        uid:
+          type: string
+        title:
+          type: string
+        location:
+          type: string
+        allDay:
+          type: boolean
+        start:
+          type: string
+        end:
+          type: string
+    WeatherWidget:
+      type: object
+      properties:
+        stale:
+          type: boolean
+        updatedAt:
+          type: string
+        temp:
+          type: number
+        low:
+          type: number
+        high:
+          type: number
+        weatherCode:
+          type: integer
+        precipProb:
+          type: number
+    DashboardResponse:
+      type: object
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        weather:
+          $ref: '#/components/schemas/WeatherWidget'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarEvent'
+        todos:
+          type: array
+          items:
+            $ref: '#/components/schemas/TodoItem'
+        quote:
+          type: object
+          properties:
+            text:
+              type: string
+            author:
+              type: string
+            source:
+              type: string
+            stale:
+              type: boolean

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iReader Neo 2 · 6寸 300 PPI 桌面台历预览台</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: #ECEBE6;
+      color: #1A1A1A;
+      font-family: "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 20px 32px;
+    }
+    .toolbar {
+      width: 100%;
+      max-width: 980px;
+      background: #FFFFFF;
+      border: 1.5px solid #222222;
+      padding: 12px 16px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .toolbar-title {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+    }
+    .toolbar-sub {
+      font-size: 12px;
+      color: #555555;
+      margin-top: 2px;
+    }
+    .ctrl-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .ctrl-btn {
+      padding: 6px 11px;
+      font-size: 13px;
+      font-weight: 700;
+      border: 1.5px solid #222222;
+      background: #FFFFFF;
+      color: #1A1A1A;
+      cursor: pointer;
+    }
+    .ctrl-btn.active {
+      background: #1A1A1A;
+      color: #FFFFFF;
+    }
+    .ctrl-link {
+      padding: 6px 11px;
+      font-size: 13px;
+      font-weight: 700;
+      border: 1.5px solid #222222;
+      background: #F4F3EE;
+      color: #1A1A1A;
+      text-decoration: none;
+    }
+    .stage-wrap {
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      transform-origin: top center;
+    }
+    /* Minimalist matte iReader Neo 2 6-inch bezel */
+    .neo2-bezel {
+      background: #232325;
+      border-radius: 26px;
+      padding: 24px 22px 42px;
+      border: 2px solid #3A3A3D;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .neo2-bezel.landscape {
+      padding: 22px 42px 22px 24px;
+      flex-direction: row;
+    }
+    .neo2-screen-well {
+      background: #141414;
+      padding: 3px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .neo2-frame {
+      display: block;
+      border: none;
+      background: #FFFFFF;
+    }
+    .neo2-frame.eink-paper {
+      filter: contrast(0.94) sepia(0.06) brightness(0.96);
+    }
+    .neo2-brand {
+      margin-top: 14px;
+      color: #77777A;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+    }
+    .neo2-bezel.landscape .neo2-brand {
+      margin-top: 0;
+      margin-left: 14px;
+      writing-mode: vertical-rl;
+    }
+    .footnote {
+      margin-top: 16px;
+      font-size: 12px;
+      color: #555555;
+      text-align: center;
+      max-width: 720px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div>
+      <div class="toolbar-title">iReader Neo 2 · 6" 300 PPI 墨水屏台历预览台</div>
+      <div class="toolbar-sub">物理有效显示区 90.6 × 122.4 mm · 默认城市：武汉 (30.59, 114.31)</div>
+    </div>
+    <div class="ctrl-group">
+      <button type="button" class="ctrl-btn active" id="btnPortrait">竖屏 536×724</button>
+      <button type="button" class="ctrl-btn" id="btnLandscape">横屏 724×536</button>
+      <button type="button" class="ctrl-btn active" id="btnPaper">Carta 纸感</button>
+      <button type="button" class="ctrl-btn" id="btnScale">缩放: 100%</button>
+      <a class="ctrl-link" href="/" target="_blank" rel="noopener">新窗口打开全屏原页 ↗</a>
+    </div>
+    <div class="ctrl-group">
+      <button type="button" class="ctrl-btn active" data-date="">今日实时</button>
+      <button type="button" class="ctrl-btn" data-date="2026-03-15">6周极限月 (2026-03)</button>
+      <button type="button" class="ctrl-btn" data-date="2026-02-17">春节9天 (2026-02)</button>
+      <button type="button" class="ctrl-btn" data-date="2028-01-15">未收录年 (2028)</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap" id="stageWrap">
+    <div class="neo2-bezel" id="bezel">
+      <div class="neo2-screen-well">
+        <iframe id="calFrame" class="neo2-frame eink-paper" src="/" width="536" height="724" title="Neo 2 墨水屏台历"></iframe>
+      </div>
+      <div class="neo2-brand">iReader · Neo 2</div>
+    </div>
+  </div>
+
+  <div class="footnote">
+    说明：此 PC 模拟外壳用于快速检视竖/横屏构图比例、信息密度与边界月份表现；6 寸 300 PPI 真实物理字号与残影观感请以 Neo 2 真机 40–60 cm 桌面距离实测为准。
+  </div>
+
+  <script>
+    const frame = document.getElementById('calFrame');
+    const bezel = document.getElementById('bezel');
+    const stageWrap = document.getElementById('stageWrap');
+    const btnPortrait = document.getElementById('btnPortrait');
+    const btnLandscape = document.getElementById('btnLandscape');
+    const btnPaper = document.getElementById('btnPaper');
+    const btnScale = document.getElementById('btnScale');
+    const dateBtns = Array.from(document.querySelectorAll('[data-date]'));
+
+    const scales = [1, 0.85, 0.75];
+    let scaleIdx = 0;
+
+    function setOrientation(isLandscape) {
+      if (isLandscape) {
+        bezel.classList.add('landscape');
+        frame.width = 724;
+        frame.height = 536;
+        btnLandscape.classList.add('active');
+        btnPortrait.classList.remove('active');
+      } else {
+        bezel.classList.remove('landscape');
+        frame.width = 536;
+        frame.height = 724;
+        btnPortrait.classList.add('active');
+        btnLandscape.classList.remove('active');
+      }
+    }
+
+    btnPortrait.addEventListener('click', () => setOrientation(false));
+    btnLandscape.addEventListener('click', () => setOrientation(true));
+
+    btnPaper.addEventListener('click', () => {
+      const on = frame.classList.toggle('eink-paper');
+      btnPaper.classList.toggle('active', on);
+      btnPaper.textContent = on ? 'Carta 纸感' : '纯白原色';
+    });
+
+    btnScale.addEventListener('click', () => {
+      scaleIdx = (scaleIdx + 1) % scales.length;
+      const s = scales[scaleIdx];
+      stageWrap.style.transform = `scale(${s})`;
+      btnScale.textContent = `缩放: ${Math.round(s * 100)}%`;
+    });
+
+    dateBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dateBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const d = btn.getAttribute('data-date');
+        frame.src = d ? `/?date=${encodeURIComponent(d)}` : '/';
+      });
+    });
+  </script>
+</body>
+</html>
