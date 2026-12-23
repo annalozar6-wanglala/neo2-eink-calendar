@@ -422,7 +422,7 @@
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: contain;
+  object-fit: cover;
   background: var(--ink-paper);
 }
 
@@ -669,14 +669,9 @@
   display: flex;
   align-items: baseline;
   min-width: 0;
-}
-
-.gallery-art-index {
-  font-family: var(--font-display);
-  font-size: calc(14px * var(--s));
-  font-weight: 700;
-  color: var(--ink-muted);
-  margin-right: 8px;
+  flex: 1 1 auto;
+  overflow: hidden;
+  margin-right: calc(6px * var(--s));
 }
 
 .gallery-art-title {
@@ -691,9 +686,11 @@
 
 .gallery-art-sub {
   font-size: calc(13px * var(--s));
+  font-weight: 600;
   color: var(--ink-muted);
-  margin-left: 8px;
+  margin-left: calc(6px * var(--s));
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .gallery-switch-group {
@@ -703,27 +700,27 @@
 
 .gallery-switch-btn {
   min-width: calc(36px * var(--s));
-  min-height: calc(32px * var(--s));
-  height: calc(32px * var(--s));
+  min-height: calc(30px * var(--s));
+  height: calc(30px * var(--s));
   padding: 0 calc(8px * var(--s));
-  font-size: calc(14px * var(--s));
+  font-size: calc(13.5px * var(--s));
   font-weight: 700;
   background: var(--ink-wash);
   border: 1.5px solid var(--ink-dark);
-  margin-left: 6px;
+  margin-left: calc(5px * var(--s));
   white-space: nowrap;
 }
 
 .gallery-mode-btn {
-  min-height: calc(32px * var(--s));
-  height: calc(32px * var(--s));
+  min-height: calc(30px * var(--s));
+  height: calc(30px * var(--s));
   padding: 0 calc(8px * var(--s));
   font-size: calc(13.5px * var(--s));
   font-weight: 700;
   background: var(--ink-dark);
   color: var(--ink-paper);
   border: 1.5px solid var(--ink-black);
-  margin-left: 6px;
+  margin-left: calc(5px * var(--s));
   white-space: nowrap;
 }
 
@@ -733,70 +730,95 @@
   flex-direction: column;
   justify-content: space-between;
   padding-top: 12px;
+  min-width: 0;
+}
+
+.gallery-masthead {
+  border-bottom: 2px solid var(--ink-black);
+  padding-bottom: calc(8px * var(--s));
 }
 
 .gallery-date-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  border-bottom: 2px solid var(--ink-black);
-  padding-bottom: calc(8px * var(--s));
+  flex-wrap: nowrap;
 }
 
 .gallery-day-giant {
   font-family: var(--font-serif);
-  font-size: calc(58px * var(--s));
+  font-size: calc(56px * var(--s));
   font-weight: 800;
-  line-height: 0.94;
+  line-height: 0.92;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
-.gallery-date-meta {
-  text-align: right;
+.gallery-year-weekday {
   font-family: var(--font-serif);
-  font-size: calc(17px * var(--s));
-  font-weight: 700;
+  font-size: calc(18px * var(--s));
+  font-weight: 800;
   color: var(--ink-dark);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.gallery-lunar-moon-row {
+.gallery-lunar-bar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  margin-top: 3px;
+  justify-content: space-between;
+  margin-top: calc(8px * var(--s));
+  padding-top: calc(6px * var(--s));
+  border-top: 1px solid var(--ink-mid-tint);
+  flex-wrap: nowrap;
+}
+
+.gallery-lunar-text {
+  font-family: var(--font-serif);
+  font-size: calc(15.5px * var(--s));
+  font-weight: 700;
+  color: var(--ink-dark);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .gallery-moon-pill {
   display: inline-flex;
   align-items: center;
-  margin-left: 8px;
-  padding-left: 8px;
+  margin-left: calc(8px * var(--s));
+  padding-left: calc(8px * var(--s));
   border-left: 1.5px solid var(--ink-line);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .gallery-moon-name {
+  font-family: var(--font-serif);
   font-size: calc(15px * var(--s));
   font-weight: 800;
   color: var(--ink-black);
-  margin-left: 4px;
+  margin-left: calc(5px * var(--s));
+  white-space: nowrap;
 }
 
 .gallery-quote-block {
-  padding: calc(10px * var(--s)) 0;
+  padding: calc(10px * var(--s)) 0 calc(10px * var(--s)) calc(14px * var(--s));
+  border-left: 3px solid var(--ink-black);
 }
 
 .gallery-quote-text {
   font-family: var(--font-serif);
-  font-size: calc(26px * var(--s));
+  font-size: calc(25px * var(--s));
   font-weight: 800;
   line-height: 1.52;
   color: var(--ink-black);
 }
 
 .gallery-quote-author {
-  margin-top: calc(8px * var(--s));
+  margin-top: calc(10px * var(--s));
   font-family: var(--font-serif);
-  font-size: calc(17px * var(--s));
+  font-size: calc(16px * var(--s));
   font-weight: 600;
   color: var(--ink-muted);
   text-align: right;
@@ -805,8 +827,8 @@
 .gallery-huangli {
   border-top: 1.5px solid var(--ink-line);
   background: var(--ink-wash);
-  padding: calc(9px * var(--s)) calc(12px * var(--s));
-  font-size: calc(17px * var(--s));
+  padding: calc(8px * var(--s)) calc(12px * var(--s));
+  font-size: calc(16px * var(--s));
   font-weight: 600;
   display: flex;
   flex-direction: column;

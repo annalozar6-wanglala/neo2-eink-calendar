@@ -1,8 +1,9 @@
-import { getDayLunarInfo, pad2 } from '../core/lunar.js';
+import { getDayLunarInfo } from '../core/lunar.js';
 import { renderEinkCanvas } from '../core/eink-dither.js';
 import { createMoonPhaseSvg, getMoonPhaseInfo } from '../components/weather-icons.js';
 import { getDailyQuote, OFFLINE_QUOTES } from '../data/quotes-offline.js';
 import { getDailyGalleryItem, OFFLINE_GALLERY } from '../data/gallery-offline.js';
+import { buildCuratedGalleryItems } from '../data/gallery-curated.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -77,8 +78,8 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
   canvas.className = 'gallery-eink-canvas';
   canvas.setAttribute('aria-label', item.title || '每日画报');
 
-  const loadingHint = h('div', { className: 'gallery-loading-hint', textContent: '正在进行墨水屏版画成像…' });
-  stage.appendChild(loadingHint);
+  // Show crisp offline 300 PPI woodblock print immediately (zero blank flash while loading or offline)
+  stage.appendChild(buildArtSvg(fallbackArt));
 
   const img = new Image();
   if (item.crossOrigin) {
@@ -106,39 +107,41 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
   img.src = item.imageUrl;
 }
 
+function dayOfYearIndex(dateStr) {
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return 0;
+  const start = Date.UTC(parts[0], 0, 1);
+  const cur = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  return Math.max(0, Math.floor((cur - start) / 86400000));
+}
+
+function toShortWeekday(weekdayCn) {
+  return String(weekdayCn || '').replace(/^星期/, '周');
+}
+
 export function renderGalleryView(container, ctx) {
   container.textContent = '';
   const {
     todayDateStr,
     galleryOffset = 0,
-    ditherMode = 'grayscale16',
-    galleryFeed = { items: [] },
+    ditherMode = 'atkinson',
     onShiftGallery,
-    onToggleDitherMode,
-    onRefreshGallery
+    onToggleDitherMode
   } = ctx;
 
   const [y, m, d] = todayDateStr.split('-').map(Number);
   const lunar = getDayLunarInfo(y, m, d);
 
-  const liveItems = Array.isArray(galleryFeed.items) ? galleryFeed.items : [];
+  const curatedLive = buildCuratedGalleryItems();
   const defaultLocal = getDailyGalleryItem(todayDateStr);
 
-  // Unified playlist: live real daily photography/art first (Bing 8-day + Wikimedia), then local offline prints
+  // Hand-verified full-frame museum woodblock/ink masterpieces first (1 fresh print daily), then offline 300 PPI vector prints
   const playlist = [
-    ...liveItems.map((it) => ({ kind: 'live', ...it })),
-    ...OFFLINE_GALLERY.map((it) => ({ kind: 'local', ...it, credit: '离线版画' }))
+    ...curatedLive.map((it) => ({ kind: 'live', ...it })),
+    ...OFFLINE_GALLERY.map((it) => ({ kind: 'local', ...it, credit: '馆藏版画' }))
   ];
 
-  // Deterministic daily starting index: if live items exist, match today's date or index 0 (today's Bing!)
-  let baseIdx = 0;
-  if (liveItems.length > 0) {
-    const matchIdx = liveItems.findIndex((it) => it.date === todayDateStr);
-    baseIdx = matchIdx >= 0 ? matchIdx : 0;
-  } else {
-    baseIdx = Math.max(0, OFFLINE_GALLERY.findIndex((it) => it.id === defaultLocal.id));
-  }
-
+  const baseIdx = dayOfYearIndex(todayDateStr) % curatedLive.length;
   const artIdx = ((baseIdx + galleryOffset) % playlist.length + playlist.length) % playlist.length;
   const activeItem = playlist[artIdx];
 
@@ -160,21 +163,9 @@ export function renderGalleryView(container, ctx) {
       h('button', {
         type: 'button',
         className: 'gallery-mode-btn',
-        textContent: ditherMode === 'atkinson' ? '版画抖动' : '16阶水墨',
-        title: '切换 TRMNL 版画抖动 / 16阶水墨算法',
+        textContent: ditherMode === 'atkinson' ? '版画' : '水墨',
+        title: '切换 TRMNL 版画抖动 / 16阶水墨',
         onClick: onToggleDitherMode
-      })
-    );
-  }
-  if (typeof onRefreshGallery === 'function') {
-    controls.push(
-      h('button', {
-        type: 'button',
-        className: 'gallery-switch-btn',
-        textContent: galleryFeed.loading ? '…' : '↻',
-        'aria-label': '刷新今日画报',
-        title: '刷新今日博物馆画报',
-        onClick: onRefreshGallery
       })
     );
   }
@@ -200,28 +191,23 @@ export function renderGalleryView(container, ctx) {
     h('div', { className: 'gallery-caption-bar' }, [
       h('div', { className: 'gallery-art-meta' }, [
         h('span', { className: 'gallery-art-title', textContent: activeItem.title }),
-        h('span', {
-          className: 'gallery-art-sub',
-          textContent: galleryFeed.loading && liveItems.length === 0
-            ? '正在拉取今日画报…'
-            : (activeItem.credit || activeItem.subtitle || '')
-        })
+        h('span', { className: 'gallery-art-sub', textContent: activeItem.credit || '' })
       ]),
       h('div', { className: 'gallery-switch-group' }, controls)
     ])
   ]);
 
   const editorial = h('div', { className: 'gallery-editorial' }, [
-    h('div', { className: 'gallery-date-row' }, [
-      h('span', { className: 'gallery-day-giant tabular-nums', textContent: `${m}.${d}` }),
-      h('div', { className: 'gallery-date-meta' }, [
-        h('div', { textContent: `${y} · ${lunar.weekdayCn}` }),
-        h('div', { className: 'gallery-lunar-moon-row' }, [
-          h('span', { textContent: `${lunar.gzYear}${lunar.zodiac}年 ${lunar.lunarFullCn}` }),
-          h('span', { className: 'gallery-moon-pill', title: `月相：${moonInfo.name}` }, [
-            createMoonPhaseSvg(lunar.lunarDay, 14),
-            h('span', { className: 'gallery-moon-name', textContent: moonInfo.name })
-          ])
+    h('div', { className: 'gallery-masthead' }, [
+      h('div', { className: 'gallery-date-row' }, [
+        h('span', { className: 'gallery-day-giant tabular-nums', textContent: `${m}.${d}` }),
+        h('span', { className: 'gallery-year-weekday', textContent: `${y} · ${toShortWeekday(lunar.weekdayCn)}` })
+      ]),
+      h('div', { className: 'gallery-lunar-bar' }, [
+        h('span', { className: 'gallery-lunar-text', textContent: `${lunar.gzYear}${lunar.zodiac}年 · ${lunar.lunarFullCn}` }),
+        h('span', { className: 'gallery-moon-pill', title: `月相：${moonInfo.name}` }, [
+          createMoonPhaseSvg(lunar.lunarDay, 15),
+          h('span', { className: 'gallery-moon-name', textContent: moonInfo.name })
         ])
       ])
     ]),
