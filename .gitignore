@@ -1,0 +1,9 @@
+node_modules/
+web/dist/
+web/dist-single/
+.spec-workflow/**/.args-*.json
+.spec-workflow/**/.result-*.json
+.spec-workflow/**/*.progress.json
+.DS_Store
+Thumbs.db
+*.log
