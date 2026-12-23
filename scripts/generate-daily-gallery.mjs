@@ -406,7 +406,7 @@ async function downloadImageUrl(imageUrl, timeoutMs = 45000) {
 
 async function generateOpenAiCompatImage({ endpointUrl, apiKey, model, promptText, useImageSizeField = false }) {
   const body = useImageSizeField
-    ? { model, prompt: promptText, image_size: '1024x1024', batch_size: 1 }
+    ? { model, prompt: promptText, image_size: '1024x1024' }
     : { model, prompt: promptText, size: '1024x1024' };
 
   const res = await fetchJsonWithTimeout(
@@ -448,8 +448,8 @@ async function generateSiliconFlowImage(finalPrompt) {
   if (!apiKey) return null;
   const customModel = (process.env.SILICONFLOW_IMAGE_MODEL || '').trim();
   const models = customModel
-    ? [customModel, 'Kwai-Kolors/Kolors', 'black-forest-labs/FLUX.1-schnell'].filter((v, i, a) => a.indexOf(v) === i)
-    : ['Kwai-Kolors/Kolors', 'black-forest-labs/FLUX.1-schnell'];
+    ? [customModel, 'black-forest-labs/FLUX.1-schnell', 'Kwai-Kolors/Kolors'].filter((v, i, a) => a.indexOf(v) === i)
+    : ['black-forest-labs/FLUX.1-schnell', 'Kwai-Kolors/Kolors'];
   const endpoints = [
     'https://api.siliconflow.cn/v1/images/generations',
     'https://api.siliconflow.com/v1/images/generations'
