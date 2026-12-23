@@ -15,9 +15,10 @@ describe('app UI integration (4 views & Wuhan default)', () => {
     mountEl.querySelector('[data-tab="agenda"]').click();
     expect(mountEl.querySelector('.todo-input')).not.toBeNull();
 
-    // Switch to Focus
-    mountEl.querySelector('[data-tab="focus"]').click();
-    expect(mountEl.querySelector('.focus-remaining')?.textContent).toBe('25');
+    // Switch to News (AI Tech Brief)
+    mountEl.querySelector('[data-tab="news"]').click();
+    expect(mountEl.querySelector('.news-view')).not.toBeNull();
+    expect(mountEl.querySelector('.news-masthead-title')?.textContent).toBe('每日简报');
 
     // Switch to Gallery
     mountEl.querySelector('[data-tab="gallery"]').click();

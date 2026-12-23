@@ -95,11 +95,14 @@ function parseRssItems(xmlText, sourceName, maxItems = 12) {
     const titleM = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const linkM = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
     const dateM = block.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i);
+    const descM = block.match(/<description[^>]*>([\s\S]*?)<\/description>/i);
     const title = decodeXmlEntities(titleM ? titleM[1] : '');
     const link = decodeXmlEntities(linkM ? linkM[1] : '');
     const pubDate = dateM ? decodeXmlEntities(dateM[1]) : '';
+    const rawDesc = descM ? decodeXmlEntities(descM[1]) : '';
+    const summary = rawDesc.length > 96 ? `${rawDesc.slice(0, 96).trim()}…` : rawDesc;
     if (title) {
-      items.push({ title, link, pubDate, source: sourceName });
+      items.push({ title, link, pubDate, summary, source: sourceName });
     }
   }
   return items;
@@ -139,6 +142,7 @@ async function fetchAggregatedAiNews() {
     combined.push({
       id: `${item.source}-${combined.length}`,
       title: clean,
+      summary: item.summary || '',
       source: item.source,
       tag,
       timeLabel: formatTimeShort(item.pubDate),
@@ -192,7 +196,7 @@ async function fetchAggregatedAiNews() {
 
   const payload = {
     updatedAt: new Date().toISOString(),
-    items: interleaved.slice(0, 14)
+    items: interleaved.slice(0, 16)
   };
   if (payload.items.length > 0) {
     cache.news = { ts: now, data: payload };

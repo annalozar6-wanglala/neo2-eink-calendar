@@ -69,7 +69,7 @@ await new Promise((r) => setTimeout(r, 30));
 assert.ok(document.querySelector('.weather-temp')?.textContent.includes('--°'), 'Offline weather must fall back to --°');
 
 // Click through all 4 navigation tabs and verify zero crash
-const tabs = ['agenda', 'focus', 'gallery', 'calendar'];
+const tabs = ['agenda', 'news', 'gallery', 'calendar'];
 for (const tabId of tabs) {
   const btn = document.querySelector(`[data-tab="${tabId}"]`);
   assert.ok(btn, `Nav tab ${tabId} must exist`);

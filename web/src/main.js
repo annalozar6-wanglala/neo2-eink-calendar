@@ -16,13 +16,13 @@ import { createRedrawIconSvg, createSettingsIconSvg } from './components/weather
 import { renderSettingsModal } from './components/settings-modal.js';
 import { renderCalendarView, updateClockDigitsInPlace } from './views/calendar-view.js';
 import { renderAgendaView } from './views/agenda-view.js';
-import { FocusTimerState, renderFocusView } from './views/focus-view.js';
+import { renderNewsView } from './views/news-view.js';
 import { renderGalleryView } from './views/gallery-view.js';
 
 const TABS = [
   { id: 'calendar', label: '日历' },
-  { id: 'agenda', label: '资讯·待办' },
-  { id: 'focus', label: '专注' },
+  { id: 'agenda', label: '待办' },
+  { id: 'news', label: '简报' },
   { id: 'gallery', label: '画报' }
 ];
 
@@ -74,7 +74,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
   // Seed 3 clean starter desk todos only on first run (when storage has no prior todo key)
   if (!storage.getRaw('neo2_todos_v1:local') && todoStore.getVisibleTodos().length === 0) {
     todoStore.createTodo({ title: '确认 Neo 2 桌面摆放角度与字号观感', priority: 2 });
-    todoStore.createTodo({ title: '核对今日工作待办与番茄专注计划', priority: 1 });
+    todoStore.createTodo({ title: '核对今日工作待办与日程安排', priority: 1 });
     todoStore.createTodo({ title: '阅读 30 分钟纸书或电子书', priority: 1 });
   }
 
@@ -89,16 +89,12 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     viewMonth: initM,
     settingsOpen: false,
     todoFilter: 'all',
+    newsSourceFilter: 'all',
     galleryOffset: 0,
     ditherMode: 'grayscale16',
     runtimeState: bridge.getRuntimeState().state || 'ACTIVE',
     events: []
   };
-
-  const focusState = new FocusTimerState({
-    presetMinutes: config.focusPresetMinutes || 25,
-    bridge
-  });
 
   // Build static outer shell once
   mountEl.textContent = '';
@@ -149,7 +145,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     storage,
     onUpdate: () => {
       if (destroyed || typeof document === 'undefined' || !mountEl.isConnected) return;
-      if (state.activeTab === 'calendar' || state.activeTab === 'agenda') {
+      if (state.activeTab === 'calendar' || state.activeTab === 'news') {
         renderActiveView();
       }
     }
@@ -300,13 +296,16 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
         onJumpAgenda: () => {
           state.activeTab = 'agenda';
           renderAll();
+        },
+        onJumpNews: () => {
+          state.activeTab = 'news';
+          renderAll();
         }
       });
     } else if (state.activeTab === 'agenda') {
       renderAgendaView(viewStage, {
         todayDateStr,
         events: state.events,
-        news: newsService.getSnapshot(),
         todoStore,
         holidayEngine: defaultHolidayEngine,
         filterMode: state.todoFilter,
@@ -314,14 +313,18 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
           state.todoFilter = mode;
           renderActiveView();
         },
-        onRefreshNews: () => newsService.refresh({ force: true }),
         onMutate: () => renderActiveView()
       });
-    } else if (state.activeTab === 'focus') {
-      renderFocusView(viewStage, {
-        focusState,
-        runtimeState: state.runtimeState,
-        onChange: () => renderActiveView()
+    } else if (state.activeTab === 'news') {
+      renderNewsView(viewStage, {
+        todayDateStr,
+        news: newsService.getSnapshot(),
+        sourceFilter: state.newsSourceFilter,
+        onSourceFilterChange: (src) => {
+          state.newsSourceFilter = src;
+          renderActiveView();
+        },
+        onRefreshNews: () => newsService.refresh({ force: true })
       });
     } else if (state.activeTab === 'gallery') {
       renderGalleryView(viewStage, {
@@ -416,8 +419,6 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
       if (state.activeTab === 'calendar') {
         const patched = updateClockDigitsInPlace(viewStage, clockParts);
         if (!patched) renderActiveView();
-      } else if (state.activeTab === 'focus') {
-        renderActiveView();
       }
     }
   });
@@ -428,10 +429,8 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     redrawCtrl.onRuntimeStateChanged(next.state);
     if (next.state === 'ACTIVE') {
       clock.handleVisibilityChange(true);
-      focusState.evaluate('ACTIVE');
       weatherService.startPolling();
       newsService.startPolling();
-      if (state.activeTab === 'focus') renderActiveView();
     } else {
       clock.handleVisibilityChange(false);
       weatherService.stopPolling();

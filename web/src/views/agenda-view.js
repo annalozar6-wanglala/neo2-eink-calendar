@@ -33,63 +33,14 @@ export function renderAgendaView(container, ctx) {
   const {
     todayDateStr,
     events = [],
-    news = { items: [] },
     todoStore,
     holidayEngine,
     filterMode = 'all',
     onFilterChange,
-    onRefreshNews,
     onMutate
   } = ctx;
 
   const scroll = h('div', { className: 'view-scroll' });
-
-  // 0. Daily AI & Tech News Section
-  scroll.appendChild(
-    h('div', { className: 'section-heading' }, [
-      h('span', { className: 'section-heading-title', textContent: '每日 AI · 科技头条' }),
-      h('button', {
-        type: 'button',
-        className: 'section-refresh-btn',
-        textContent: '刷新资讯',
-        onClick: () => {
-          if (typeof onRefreshNews === 'function') onRefreshNews();
-        }
-      })
-    ])
-  );
-
-  const newsItems = Array.isArray(news.items) ? news.items.slice(0, 8) : [];
-  if (newsItems.length === 0) {
-    scroll.appendChild(
-      h('div', {
-        className: 'agenda-day-card',
-        textContent: '暂未拉取到在线 AI 科技资讯（联网或通过 preview:lan / 后端服务即可自动更新）'
-      })
-    );
-  } else {
-    const newsList = h('ul', { className: 'news-full-list' });
-    newsItems.forEach((it) => {
-      const titleNode = it.link
-        ? h('a', {
-            className: 'news-full-title',
-            href: it.link,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            textContent: it.title
-          })
-        : h('span', { className: 'news-full-title', textContent: it.title });
-
-      newsList.appendChild(
-        h('li', { className: 'news-full-row' }, [
-          h('span', { className: 'news-src-tag', textContent: it.source || 'AI' }),
-          titleNode,
-          h('span', { className: 'news-time-label tabular-nums', textContent: it.timeLabel || '' })
-        ])
-      );
-    });
-    scroll.appendChild(newsList);
-  }
 
   // 1. 3-day horizon [today, today + 3d) per Spec 5.3
   scroll.appendChild(

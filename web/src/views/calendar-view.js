@@ -156,15 +156,15 @@ function buildWeatherPanel(weather) {
   return h('div', { className: 'weather-panel' }, panelChildren);
 }
 
-function buildNewsBrief(newsSnapshot, maxCount, onJumpAgenda) {
-  const wrap = h('div', { className: 'news-brief', onClick: onJumpAgenda });
+function buildNewsBrief(newsSnapshot, maxCount, onJumpNews) {
+  const wrap = h('div', { className: 'news-brief', onClick: onJumpNews, title: '点击查看每日简报详情' });
   wrap.appendChild(
     h('div', { className: 'news-brief-header' }, [
       h('span', { className: 'news-brief-label' }, [
         h('span', { className: 'news-badge-ai', textContent: 'AI 科技' }),
         h('span', { textContent: '每日简报' })
       ]),
-      h('span', { className: 'news-brief-more', textContent: '查看全部 ›' })
+      h('span', { className: 'news-brief-more', textContent: '全部简报 ›' })
     ])
   );
 
@@ -216,7 +216,7 @@ function buildBriefTodos(todos, config, todayLunar, todayDateStr, maxItems, onJu
 }
 
 function buildMonthGrid(viewYear, viewMonth, todayDateStr, holidayEngine, eventDateSet, onJumpAgenda) {
-  const panel = h('div', { className: 'cal-month-panel', onClick: onJumpAgenda, title: '点击查看资讯与待办' });
+  const panel = h('div', { className: 'cal-month-panel', onClick: onJumpAgenda, title: '点击查看日程与待办' });
 
   const weekdaysRow = h('div', { className: 'cal-weekdays' });
   WEEKDAY_HEADERS.forEach((label, idx) => {
@@ -286,7 +286,8 @@ export function renderCalendarView(container, ctx) {
     config,
     holidayEngine,
     eventDateSet,
-    onJumpAgenda
+    onJumpAgenda,
+    onJumpNews
   } = ctx;
 
   const [ty, tm, td] = todayDateStr.split('-').map(Number);
@@ -345,7 +346,7 @@ export function renderCalendarView(container, ctx) {
       lsDateHeader,
       lsClockBlock,
       weatherPanel,
-      buildNewsBrief(news, 3, onJumpAgenda)
+      buildNewsBrief(news, 3, onJumpNews || onJumpAgenda)
     ]);
 
     const rightCol = h('div', { className: 'cal-right-col' }, [
@@ -383,7 +384,7 @@ export function renderCalendarView(container, ctx) {
     root.appendChild(
       h('div', { className: 'cal-info-strip' }, [
         weatherPanel,
-        buildNewsBrief(news, 3, onJumpAgenda),
+        buildNewsBrief(news, 3, onJumpNews || onJumpAgenda),
         buildBriefTodos(todos, config, todayLunar, todayDateStr, 1, onJumpAgenda)
       ])
     );
