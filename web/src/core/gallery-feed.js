@@ -1,11 +1,28 @@
 const GALLERY_CACHE_KEY = 'neo2_daily_gallery_v2';
 const GALLERY_TTL_MS = 30 * 60 * 1000;
-const GALLERY_TIMEOUT_MS = 10000;
+const GALLERY_TIMEOUT_MS = 14000;
 const CDN_DAILY_BASES = [
   'https://cdn.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
   'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/',
   'https://gcore.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/'
 ];
+
+export function pushGalleryDiag(msg) {
+  try {
+    if (typeof window === 'undefined') return;
+    if (!Array.isArray(window.__neoGalleryDiag)) {
+      window.__neoGalleryDiag = [];
+    }
+    const d = new Date();
+    const ts = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+    window.__neoGalleryDiag.push(`${ts} ${msg}`);
+    if (window.__neoGalleryDiag.length > 30) {
+      window.__neoGalleryDiag.shift();
+    }
+  } catch {
+    // ignore
+  }
+}
 
 function isFileProtocol() {
   try {
@@ -64,21 +81,26 @@ export class DailyGalleryService {
       const localItems = await this._tryFetchPreviewGallery(force);
       if (this._destroyed) return this.getSnapshot();
       if (localItems && localItems.length > 0) {
+        pushGalleryDiag(`feed proxy OK: ${localItems.length} items (inline=${Boolean(localItems[0].imageDataUrl)})`);
         this._items = localItems;
         this._fetchedAtMs = this._now();
         this._cachedDate = dateStr || localItems[0].date || '';
         this._saveCache();
         return this.getSnapshot();
       }
+      pushGalleryDiag('feed proxy empty/fail, trying direct CDN');
 
       // 2. Fallback: direct CORS jsDelivr CDN (for standalone browser hosting without proxy)
       const cdnItems = await this._tryFetchCdnDirect(dateStr);
       if (this._destroyed) return this.getSnapshot();
       if (cdnItems && cdnItems.length > 0) {
+        pushGalleryDiag(`feed CDN direct OK: ${cdnItems.length} items (inline=${Boolean(cdnItems[0].imageDataUrl)})`);
         this._items = cdnItems;
         this._fetchedAtMs = this._now();
         this._cachedDate = dateStr || cdnItems[0].date || '';
         this._saveCache();
+      } else {
+        pushGalleryDiag('feed CDN direct failed');
       }
       return this.getSnapshot();
     } finally {

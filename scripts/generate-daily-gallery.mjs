@@ -749,8 +749,15 @@ async function main() {
       fs.renameSync(rawTmpPath, path.join(dayDir, imageFileName));
     }
 
-    const sizeKb = (fs.statSync(path.join(dayDir, imageFileName)).size / 1024).toFixed(1);
-    console.log(`[image ${i + 1}] Saved ${imageFileName} (${sizeKb} KB, model=${generated.modelName})`);
+    const finalFilePath = path.join(dayDir, imageFileName);
+    const finalBuf = fs.readFileSync(finalFilePath);
+    const sizeKb = (finalBuf.byteLength / 1024).toFixed(1);
+    const finalMime = imageFileName.endsWith('.png') ? 'image/png' : imageFileName.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+    // Embed compact JPEG directly as data URI (<= 160 KB) so Neo 2 renders artwork in 0ms alongside manifest with zero second-hop image failure
+    const imageDataUrl = finalBuf.byteLength <= 160 * 1024
+      ? `data:${finalMime};base64,${finalBuf.toString('base64')}`
+      : '';
+    console.log(`[image ${i + 1}] Saved ${imageFileName} (${sizeKb} KB, inline=${Boolean(imageDataUrl)}, model=${generated.modelName})`);
 
     finalItems.push({
       id: edition.id,
@@ -763,6 +770,7 @@ async function main() {
       recommendedDither: edition.recommendedDither,
       fit: edition.fit,
       imagePath: `editions/${dateStr}/${imageFileName}`,
+      ...(imageDataUrl ? { imageDataUrl } : {}),
       quote: edition.quote
     });
   }

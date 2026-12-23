@@ -45,10 +45,11 @@ public class NativeFeedProxy {
     private static final long NEWS_CACHE_TTL_MS = 15 * 60 * 1000L;
     private static final long GALLERY_CACHE_TTL_MS = 30 * 60 * 1000L;
     private static final int FEED_TIMEOUT_MS = 4500;
+    private static final int GALLERY_MANIFEST_TIMEOUT_MS = 12000;
     private static final int OVERSEAS_TIMEOUT_MS = 2200;
     private static final int IMAGE_TIMEOUT_MS = 20000;
     private static final int MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-    private static final int MAX_FEED_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_FEED_BYTES = 3 * 1024 * 1024;
     private static final int MAX_REDIRECTS = 3;
 
     private static final Set<String> ALLOWED_IMAGE_HOSTS = new HashSet<>(
@@ -116,6 +117,18 @@ public class NativeFeedProxy {
     private volatile long cachedGalleryTs = 0L;
     private volatile String cachedGalleryDate = "";
 
+    private final List<String> diagRing = Collections.synchronizedList(new ArrayList<>());
+
+    private void recordDiag(String msg) {
+        String ts = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        synchronized (diagRing) {
+            diagRing.add(ts + " " + msg);
+            while (diagRing.size() > 24) {
+                diagRing.remove(0);
+            }
+        }
+    }
+
     public static final class RssItem {
         public final String title;
         public final String link;
@@ -147,7 +160,26 @@ public class NativeFeedProxy {
         if ("/api/preview/image".equals(path)) {
             return handleImage(uri.getQueryParameter("url"));
         }
+        if ("/api/preview/diag".equals(path)) {
+            return handleDiag();
+        }
         return textResponse(404, "Not Found", "Not Found");
+    }
+
+    private WebResourceResponse handleDiag() {
+        try {
+            JSONArray arr = new JSONArray();
+            synchronized (diagRing) {
+                for (String line : diagRing) {
+                    arr.put(line);
+                }
+            }
+            JSONObject obj = new JSONObject();
+            obj.put("logs", arr);
+            return jsonResponse(200, obj.toString(), "no-store");
+        } catch (Exception e) {
+            return jsonResponse(200, "{\"logs\":[]}", "no-store");
+        }
     }
 
     private WebResourceResponse handleNews(boolean force) {
@@ -199,10 +231,12 @@ public class NativeFeedProxy {
 
     private WebResourceResponse handleImage(String targetRaw) {
         if (!isAllowedImageUrl(targetRaw)) {
+            recordDiag("IMG 403 blocked: " + clip(targetRaw, 80));
             return textResponse(403, "Forbidden", "Image host not allowed");
         }
         CachedImage hit = imageLruCache.get(targetRaw);
         if (hit != null) {
+            recordDiag("IMG HIT " + hit.bytes.length + "B");
             return buildCachedImageResponse(hit);
         }
 
@@ -211,6 +245,7 @@ public class NativeFeedProxy {
         String lastReason = "Image proxy failed";
 
         for (String startUrl : candidates) {
+            long t0 = System.currentTimeMillis();
             try {
                 String currentUrl = startUrl;
                 for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -224,11 +259,13 @@ public class NativeFeedProxy {
                             if (location == null || location.trim().isEmpty()) {
                                 lastStatus = 502;
                                 lastReason = "Empty redirect location";
+                                recordDiag("IMG 502 empty redirect " + hostOf(currentUrl));
                                 break;
                             }
                             URL resolved = new URL(new URL(currentUrl), location.trim());
                             currentUrl = resolved.toString();
                             if (!isAllowedImageUrl(currentUrl)) {
+                                recordDiag("IMG 403 redirect blocked: " + hostOf(currentUrl));
                                 return textResponse(403, "Forbidden", "Redirect host not allowed");
                             }
                             continue;
@@ -236,6 +273,7 @@ public class NativeFeedProxy {
                         if (code < 200 || code >= 300) {
                             lastStatus = code;
                             lastReason = "Upstream image error";
+                            recordDiag("IMG HTTP " + code + " " + hostOf(currentUrl) + " " + (System.currentTimeMillis() - t0) + "ms");
                             break;
                         }
                         String ct = conn.getContentType();
@@ -245,13 +283,16 @@ public class NativeFeedProxy {
                         }
                         byte[] bytes = readBounded(conn.getInputStream(), MAX_IMAGE_BYTES);
                         if (bytes == null) {
+                            recordDiag("IMG 413 too large " + hostOf(currentUrl));
                             return textResponse(413, "Payload Too Large", "Image too large");
                         }
                         if (bytes.length < 128) {
                             lastStatus = 502;
                             lastReason = "Truncated image";
+                            recordDiag("IMG truncated " + bytes.length + "B " + hostOf(currentUrl));
                             break;
                         }
+                        recordDiag("IMG OK " + bytes.length + "B " + mime + " " + hostOf(currentUrl) + " " + (System.currentTimeMillis() - t0) + "ms");
                         CachedImage fresh = new CachedImage(mime, bytes);
                         imageLruCache.put(targetRaw, fresh);
                         return buildCachedImageResponse(fresh);
@@ -259,12 +300,22 @@ public class NativeFeedProxy {
                         conn.disconnect();
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception ex) {
                 lastStatus = 502;
-                lastReason = "Image proxy failed";
+                lastReason = ex.getClass().getSimpleName();
+                recordDiag("IMG ERR " + hostOf(startUrl) + " " + (System.currentTimeMillis() - t0) + "ms " + ex.getClass().getSimpleName() + ": " + clip(ex.getMessage(), 60));
             }
         }
         return textResponse(lastStatus, "Upstream Error", lastReason);
+    }
+
+    private static String hostOf(String urlStr) {
+        try {
+            String h = new URI(urlStr).getHost();
+            return h != null ? h : "?";
+        } catch (Exception e) {
+            return "?";
+        }
     }
 
     private static WebResourceResponse buildCachedImageResponse(CachedImage img) {
@@ -393,11 +444,16 @@ public class NativeFeedProxy {
 
         for (String relPath : candidatePaths) {
             for (String base : DAILY_EDITION_BASES) {
-                int timeout = base.contains("raw.githubusercontent.com") ? OVERSEAS_TIMEOUT_MS : FEED_TIMEOUT_MS;
+                int timeout = base.contains("raw.githubusercontent.com") ? OVERSEAS_TIMEOUT_MS : GALLERY_MANIFEST_TIMEOUT_MS;
+                long t0 = System.currentTimeMillis();
                 String raw = fetchTextSafe(base + relPath, timeout);
-                if (raw.isEmpty()) continue;
+                if (raw.isEmpty()) {
+                    recordDiag("GALLERY MISS " + hostOf(base) + " " + relPath + " " + (System.currentTimeMillis() - t0) + "ms");
+                    continue;
+                }
                 JSONArray parsedItems = parseDailyEditionManifest(raw, base);
                 if (parsedItems.length() > 0) {
+                    recordDiag("GALLERY OK " + parsedItems.length() + " items via " + hostOf(base) + " (" + raw.length() + "B, " + (System.currentTimeMillis() - t0) + "ms)");
                     JSONObject payload = new JSONObject();
                     payload.put("updatedAt", formatIsoNowUtc());
                     payload.put("date", todayDate);
@@ -453,6 +509,10 @@ public class NativeFeedProxy {
                 entry.put("recommendedDither", it.optString("recommendedDither", "grayscale16"));
                 entry.put("fit", it.optString("fit", "cover"));
                 entry.put("isAiEdition", true);
+                String dataUrl = it.optString("imageDataUrl", "").trim();
+                if (dataUrl.startsWith("data:image/")) {
+                    entry.put("imageDataUrl", dataUrl);
+                }
                 entry.put("imageUrl", "/api/preview/image?url=" + URLEncoder.encode(resolvedUrl, "UTF-8"));
                 JSONArray fallbacks = new JSONArray();
                 for (String mirrorUrl : buildImageMirrorCandidates(resolvedUrl)) {

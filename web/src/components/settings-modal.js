@@ -329,9 +329,60 @@ export function renderSettingsModal(container, ctx) {
     `Holiday Datasets: ${years}`,
     `UA: ${navigator.userAgent}`
   ].filter(Boolean);
+  const diagBox = h('div', { className: 'diag-table', textContent: diagLines.join('\n') });
+  const galleryLogBox = h('div', { className: 'diag-table', textContent: '加载画报与网络日志中…' });
+
+  const loadDiagLogs = () => {
+    const webLogs = (typeof window !== 'undefined' && Array.isArray(window.__neoGalleryDiag))
+      ? window.__neoGalleryDiag.slice(-12)
+      : [];
+    const renderMerged = (nativeLogs = []) => {
+      const merged = [
+        '--- Web 画报日志 ---',
+        ...(webLogs.length ? webLogs : ['(暂无 Web 画报事件)']),
+        '--- Native 代理日志 ---',
+        ...(nativeLogs.length ? nativeLogs : ['(暂无 Native 代理日志)'])
+      ];
+      galleryLogBox.textContent = merged.join('\n');
+    };
+    renderMerged([]);
+    if (typeof fetch === 'function' && typeof window !== 'undefined' && window.location?.protocol !== 'file:') {
+      fetch('/api/preview/diag')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && Array.isArray(data.logs)) {
+            renderMerged(data.logs.slice(-14));
+          }
+        })
+        .catch(() => {});
+    }
+  };
+  loadDiagLogs();
+
   const diagGroup = h('div', { className: 'settings-group' }, [
     h('div', { className: 'settings-group-title', textContent: '设备与引擎诊断 (真机核验用)' }),
-    h('div', { className: 'diag-table', textContent: diagLines.join('\n') })
+    diagBox,
+    h('div', { className: 'settings-group-title', textContent: '画报加载实时日志（无需电脑即可排错）' }),
+    h('div', { className: 'city-grid' }, [
+      h('button', {
+        type: 'button',
+        className: 'settings-btn',
+        textContent: '刷新日志',
+        onClick: loadDiagLogs
+      }),
+      h('button', {
+        type: 'button',
+        className: 'settings-btn primary',
+        textContent: '强制重拉今日画报',
+        onClick: () => {
+          if (typeof ctx.onForceRefreshGallery === 'function') {
+            ctx.onForceRefreshGallery();
+          }
+          setTimeout(loadDiagLogs, 1500);
+        }
+      })
+    ]),
+    galleryLogBox
   ]);
   body.appendChild(diagGroup);
 

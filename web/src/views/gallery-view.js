@@ -1,5 +1,6 @@
 import { getDayLunarInfo } from '../core/lunar.js';
 import { renderEinkCanvas } from '../core/eink-dither.js';
+import { pushGalleryDiag } from '../core/gallery-feed.js';
 import { createMoonPhaseSvg, getMoonPhaseInfo } from '../components/weather-icons.js';
 import { getDailyQuote, OFFLINE_QUOTES } from '../data/quotes-offline.js';
 import { getDailyGalleryItem } from '../data/gallery-offline.js';
@@ -71,6 +72,12 @@ function buildArtSvg(art) {
 }
 
 function buildCandidateAttempts(item) {
+  const attempts = [];
+  // Pass 0 (instant, zero network!): inline base64 data URI bundled directly in manifest.json
+  if (typeof item.imageDataUrl === 'string' && item.imageDataUrl.startsWith('data:image/')) {
+    attempts.push({ url: item.imageDataUrl, useCors: false, directImg: false, label: 'inline-data' });
+  }
+
   const urls = [];
   const pushUnique = (u) => {
     const clean = String(u || '').trim();
@@ -80,7 +87,6 @@ function buildCandidateAttempts(item) {
   if (Array.isArray(item.fallbackImageUrls)) {
     item.fallbackImageUrls.forEach(pushUnique);
   }
-  // If imageUrl is a /api/preview/image?url=... proxy URL, also add the decoded direct URL as fallback
   if (typeof item.imageUrl === 'string' && item.imageUrl.includes('/api/preview/image?url=')) {
     try {
       const encoded = item.imageUrl.split('/api/preview/image?url=')[1];
@@ -95,16 +101,15 @@ function buildCandidateAttempts(item) {
     }
   }
 
-  const attempts = [];
-  // Pass 1: same-origin or CORS-enabled (supports 16-level / Atkinson pixel canvas processing)
+  // Pass 1: same-origin proxy or CORS-enabled CDN (supports 16-level / Atkinson canvas processing)
   urls.forEach((url) => {
     const isExternal = /^https?:\/\//i.test(url);
-    attempts.push({ url, useCors: isExternal || Boolean(item.crossOrigin), directImg: false });
+    attempts.push({ url, useCors: isExternal || Boolean(item.crossOrigin), directImg: false, label: isExternal ? 'cors-cdn' : 'proxy' });
   });
-  // Pass 2: plain <img> without CORS header (CSS grayscale oil fallback if Android WebView blocks CORS canvas)
+  // Pass 2: plain <img> without CORS header (CSS grayscale fallback if Android WebView blocks CORS canvas)
   urls.forEach((url) => {
     if (/^https?:\/\//i.test(url)) {
-      attempts.push({ url, useCors: false, directImg: true });
+      attempts.push({ url, useCors: false, directImg: true, label: 'direct-img' });
     }
   });
   return attempts;
@@ -125,7 +130,8 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
 
   const tryAttempt = (idx) => {
     if (!stage.isConnected || idx >= attempts.length) return;
-    const { url, useCors, directImg } = attempts[idx];
+    const { url, useCors, directImg, label } = attempts[idx];
+    const shortTag = label === 'inline-data' ? 'inline-data' : `${label}:${url.slice(0, 64)}`;
     const img = new Image();
     if (useCors) {
       img.crossOrigin = 'anonymous';
@@ -136,9 +142,13 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
       if (!directImg) {
         const ok = renderEinkCanvas(img, canvas, ditherMode, { fit: item.fit || 'cover' });
         if (ok) {
+          pushGalleryDiag(`IMG OK [${label}] ${img.naturalWidth}x${img.naturalHeight} canvas`);
           stage.appendChild(canvas);
           return;
         }
+        pushGalleryDiag(`IMG canvas-fallback [${label}] ${img.naturalWidth}x${img.naturalHeight}`);
+      } else {
+        pushGalleryDiag(`IMG OK [${label}] ${img.naturalWidth}x${img.naturalHeight} direct`);
       }
       const fallbackImg = document.createElement('img');
       fallbackImg.src = url;
@@ -148,6 +158,7 @@ function mountLiveArtwork(stage, item, ditherMode, fallbackArt) {
     };
     img.onerror = () => {
       if (!stage.isConnected) return;
+      pushGalleryDiag(`IMG FAIL [${shortTag}]`);
       if (idx + 1 < attempts.length) {
         tryAttempt(idx + 1);
       } else {

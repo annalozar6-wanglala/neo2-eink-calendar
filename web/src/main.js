@@ -414,6 +414,10 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
         renderAll();
       },
       onManualRedraw: () => redrawCtrl.triggerManual(),
+      onForceRefreshGallery: () => {
+        state.galleryOffset = 0;
+        galleryService.refresh({ force: true, dateStr: todayDateStr });
+      },
       onImportDone: () => {
         config = storage.loadConfig();
         weatherService.setLocation(config.location);
