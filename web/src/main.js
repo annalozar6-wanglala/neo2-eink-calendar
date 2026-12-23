@@ -519,6 +519,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
       clock.stop();
       weatherService.stopPolling();
       newsService.stopPolling();
+      galleryService.destroy();
       redrawCtrl.dispose();
       bridge.dispose();
     }

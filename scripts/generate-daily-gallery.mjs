@@ -382,20 +382,132 @@ function extractInlineImageFromGemini(json) {
   return null;
 }
 
-async function generateGeminiImage(promptText) {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is required for image generation');
+async function downloadImageUrl(imageUrl, timeoutMs = 45000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(imageUrl, {
+      signal: ctrl.signal,
+      headers: { 'User-Agent': 'Neo2DailyEdition/1.0' }
+    });
+    if (!res.ok) {
+      throw new Error(`Image download HTTP ${res.status}`);
+    }
+    const mimeType = String(res.headers.get('content-type') || 'image/png').split(';')[0].trim();
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.byteLength <= 2048) {
+      throw new Error('Downloaded image buffer too small');
+    }
+    return { mimeType, buffer };
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function generateOpenAiCompatImage({ endpointUrl, apiKey, model, promptText, useImageSizeField = false }) {
+  const body = useImageSizeField
+    ? { model, prompt: promptText, image_size: '1024x1024', batch_size: 1 }
+    : { model, prompt: promptText, size: '1024x1024' };
+
+  const res = await fetchJsonWithTimeout(
+    endpointUrl,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(body)
+    },
+    60000
+  );
+
+  if (!res.ok) {
+    throw new Error(`${model} HTTP ${res.status}: ${(res.text || '').slice(0, 200)}`);
+  }
+
+  const first =
+    (Array.isArray(res.json?.images) && res.json.images[0]) ||
+    (Array.isArray(res.json?.data) && res.json.data[0]) ||
+    null;
+  if (!first) {
+    throw new Error(`${model}: empty image array in response`);
+  }
+  if (first.b64_json) {
+    return { mimeType: 'image/png', buffer: Buffer.from(first.b64_json, 'base64'), modelName: model };
+  }
+  if (first.url) {
+    const dl = await downloadImageUrl(first.url);
+    return { ...dl, modelName: model };
+  }
+  throw new Error(`${model}: response had neither url nor b64_json`);
+}
+
+async function generateSiliconFlowImage(finalPrompt) {
+  const apiKey = (process.env.SILICONFLOW_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const customModel = (process.env.SILICONFLOW_IMAGE_MODEL || '').trim();
+  const models = customModel
+    ? [customModel, 'Kwai-Kolors/Kolors', 'black-forest-labs/FLUX.1-schnell'].filter((v, i, a) => a.indexOf(v) === i)
+    : ['Kwai-Kolors/Kolors', 'black-forest-labs/FLUX.1-schnell'];
+  const endpoints = [
+    'https://api.siliconflow.cn/v1/images/generations',
+    'https://api.siliconflow.com/v1/images/generations'
+  ];
+  const errors = [];
+  for (const endpointUrl of endpoints) {
+    for (const model of models) {
+      try {
+        return await generateOpenAiCompatImage({
+          endpointUrl,
+          apiKey,
+          model,
+          promptText: finalPrompt,
+          useImageSizeField: true
+        });
+      } catch (err) {
+        errors.push(`siliconflow(${model}): ${err.message}`);
+      }
+    }
+  }
+  throw new Error(errors.join(' | '));
+}
+
+async function generateZhipuImage(finalPrompt) {
+  const apiKey = (process.env.ZHIPU_API_KEY || '').trim();
+  if (!apiKey) return null;
+  const model = (process.env.ZHIPU_IMAGE_MODEL || 'cogview-3-flash').trim();
+  return generateOpenAiCompatImage({
+    endpointUrl: 'https://open.bigmodel.cn/api/paas/v4/images/generations',
+    apiKey,
+    model,
+    promptText: finalPrompt,
+    useImageSizeField: false
+  });
+}
+
+async function generateCustomImage(finalPrompt) {
+  const endpointUrl = (process.env.IMAGE_API_URL || '').trim();
+  const apiKey = (process.env.IMAGE_API_KEY || '').trim();
+  if (!endpointUrl || !apiKey) return null;
+  const model = (process.env.IMAGE_MODEL || 'gpt-image-1').trim();
+  return generateOpenAiCompatImage({
+    endpointUrl,
+    apiKey,
+    model,
+    promptText: finalPrompt,
+    useImageSizeField: false
+  });
+}
+
+async function generateGeminiImage(finalPrompt) {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
 
   const customModel = (process.env.GEMINI_IMAGE_MODEL || '').trim();
   const candidates = customModel
     ? [customModel, ...DEFAULT_GEMINI_IMAGE_MODELS.filter((m) => m !== customModel)]
     : DEFAULT_GEMINI_IMAGE_MODELS;
-
-  const finalPrompt =
-    `${promptText.trim()} ` +
-    'Strict technical constraints: pure solid white #FFFFFF background, crisp monochrome black ink artwork for 300 PPI e-paper display, clean generous white margins, absolutely no text, no letters, no characters, no numbers, no watermark, no border, no frame.';
 
   const errors = [];
   for (const model of candidates) {
@@ -450,7 +562,38 @@ async function generateGeminiImage(promptText) {
     }
   }
 
-  throw new Error(`All Gemini image models failed:\n- ${errors.join('\n- ')}`);
+  throw new Error(`Gemini image models failed:\n- ${errors.join('\n- ')}`);
+}
+
+async function generateDailyArtwork(promptText) {
+  const finalPrompt =
+    `${promptText.trim()} ` +
+    'Strict technical constraints: pure solid white #FFFFFF background, crisp monochrome black ink artwork for 300 PPI e-paper display, clean generous white margins, absolutely no text, no letters, no characters, no numbers, no watermark, no border, no frame.';
+
+  const providers = [
+    { name: 'SiliconFlow', fn: () => generateSiliconFlowImage(finalPrompt) },
+    { name: 'Zhipu CogView', fn: () => generateZhipuImage(finalPrompt) },
+    { name: 'Custom Image API', fn: () => generateCustomImage(finalPrompt) },
+    { name: 'Gemini Image', fn: () => generateGeminiImage(finalPrompt) }
+  ];
+
+  const failures = [];
+  let attempted = 0;
+  for (const p of providers) {
+    try {
+      const result = await p.fn();
+      if (result) return result;
+    } catch (err) {
+      attempted += 1;
+      console.warn(`[image] ${p.name} failed:`, err.message);
+      failures.push(`${p.name}: ${err.message}`);
+    }
+  }
+
+  if (attempted === 0) {
+    throw new Error('No image API key configured. Add SILICONFLOW_API_KEY, ZHIPU_API_KEY, or paid GEMINI_API_KEY to GitHub Secrets.');
+  }
+  throw new Error(`All configured image providers failed:\n- ${failures.join('\n- ')}`);
 }
 
 function optimizeImageForEink(inputPath, outputPngPath) {
@@ -590,7 +733,7 @@ async function main() {
     const edition = sanitizeEdition(raw, selectedStyles[i], i, dateStr);
     console.log(`[image ${i + 1}/${selectedStyles.length}] Generating "${edition.title}" (${edition.styleLabel})...`);
 
-    const generated = await generateGeminiImage(edition.imagePrompt);
+    const generated = await generateDailyArtwork(edition.imagePrompt);
     imageModelUsed = generated.modelName;
 
     const ext = generated.mimeType.includes('jpeg') ? '.jpg' : generated.mimeType.includes('webp') ? '.webp' : '.png';

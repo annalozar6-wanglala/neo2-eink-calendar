@@ -6,6 +6,14 @@ const CDN_DAILY_BASES = [
   'https://fastly.jsdelivr.net/gh/annalozar6-wanglala/neo2-eink-calendar@daily-edition/'
 ];
 
+function isFileProtocol() {
+  try {
+    return typeof window !== 'undefined' && Boolean(window.location) && window.location.protocol === 'file:';
+  } catch {
+    return true;
+  }
+}
+
 export class DailyGalleryService {
   constructor({
     storage = null,
@@ -21,7 +29,13 @@ export class DailyGalleryService {
     this._fetchedAtMs = 0;
     this._cachedDate = '';
     this._loading = false;
+    this._destroyed = false;
     this._loadCache();
+  }
+
+  destroy() {
+    this._destroyed = true;
+    this._onUpdate = null;
   }
 
   getSnapshot() {
@@ -34,7 +48,7 @@ export class DailyGalleryService {
   }
 
   async refresh({ force = false, dateStr = '' } = {}) {
-    if (!this._fetch) return this.getSnapshot();
+    if (this._destroyed || !this._fetch) return this.getSnapshot();
     const now = this._now();
     const dateMatched = !dateStr || this._cachedDate === dateStr;
     if (!force && dateMatched && this._items.length > 0 && (now - this._fetchedAtMs) < GALLERY_TTL_MS) {
@@ -47,6 +61,7 @@ export class DailyGalleryService {
     try {
       // 1. Primary: same-origin NativeFeedProxy / LAN preview server AI Daily Edition
       const localItems = await this._tryFetchPreviewGallery(force);
+      if (this._destroyed) return this.getSnapshot();
       if (localItems && localItems.length > 0) {
         this._items = localItems;
         this._fetchedAtMs = this._now();
@@ -57,6 +72,7 @@ export class DailyGalleryService {
 
       // 2. Fallback: direct CORS jsDelivr CDN (for standalone browser hosting without proxy)
       const cdnItems = await this._tryFetchCdnDirect(dateStr);
+      if (this._destroyed) return this.getSnapshot();
       if (cdnItems && cdnItems.length > 0) {
         this._items = cdnItems;
         this._fetchedAtMs = this._now();
@@ -71,7 +87,7 @@ export class DailyGalleryService {
   }
 
   async _tryFetchPreviewGallery(force = false) {
-    if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
+    if (this._destroyed || isFileProtocol()) {
       return null;
     }
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -93,7 +109,7 @@ export class DailyGalleryService {
   }
 
   async _tryFetchCdnDirect(dateStr) {
-    if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
+    if (this._destroyed || isFileProtocol()) {
       return null;
     }
     const paths = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
@@ -169,7 +185,7 @@ export class DailyGalleryService {
   }
 
   _notify() {
-    if (typeof this._onUpdate === 'function') {
+    if (!this._destroyed && typeof this._onUpdate === 'function') {
       this._onUpdate(this.getSnapshot());
     }
   }
