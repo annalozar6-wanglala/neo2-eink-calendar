@@ -1,5 +1,5 @@
 const NEWS_CACHE_KEY = 'neo2_ai_news_v1';
-export const NEWS_REFRESH_MS = 30 * 60 * 1000; // 30 min
+export const NEWS_REFRESH_MS = 60 * 60 * 1000; // 60 min
 const NEWS_TIMEOUT_MS = 12000;
 
 export class NewsService {

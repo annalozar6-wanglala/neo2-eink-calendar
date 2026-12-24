@@ -30,7 +30,8 @@ export class NeoBridgeAdapter {
       state: this._deriveBrowserVisibilityState(),
       updatedAtMs: Date.now()
     };
-    this._mockNightPolicy = { mode: 'dim', start: '23:00', end: '07:00', dimLevel: 0.08 };
+    this._mockNightPolicy = { mode: 'release', start: '23:00', end: '07:00', dimLevel: 0.08 };
+    this._mockKeepScreenOnMode = 'daytime';
     this._visibilityHandler = null;
     this._bindGlobalCallbacks();
   }
@@ -60,7 +61,7 @@ export class NeoBridgeAdapter {
     const raw = this._rawBridge();
     if (raw && typeof raw.getBatteryInfo === 'function') {
       const parsed = safeJsonParse(raw.getBatteryInfo(), null);
-      if (parsed && Number.isFinite(Number(parsed.level))) {
+      if (parsed && parsed.level !== null && parsed.level !== undefined && Number.isFinite(Number(parsed.level))) {
         return { level: Math.round(Number(parsed.level)), charging: Boolean(parsed.charging), supported: true };
       }
     }
@@ -119,6 +120,33 @@ export class NeoBridgeAdapter {
       return safeJsonParse(raw.getNightPolicy(), this._mockNightPolicy);
     }
     return { ...this._mockNightPolicy };
+  }
+
+  setKeepScreenOnMode(mode) {
+    const raw = this._rawBridge();
+    if (raw && typeof raw.setKeepScreenOnMode === 'function') {
+      return Boolean(raw.setKeepScreenOnMode(String(mode)));
+    }
+    if (mode === 'daytime' || mode === 'charging_only' || mode === 'never') {
+      this._mockKeepScreenOnMode = mode;
+      return true;
+    }
+    return false;
+  }
+
+  getKeepScreenOnMode() {
+    const raw = this._rawBridge();
+    if (raw && typeof raw.getKeepScreenOnMode === 'function') {
+      const m = String(raw.getKeepScreenOnMode() || 'daytime');
+      if (m === 'daytime' || m === 'charging_only' || m === 'never') return m;
+    }
+    return this._mockKeepScreenOnMode;
+  }
+
+  getPowerDiagnostics() {
+    const raw = this._rawBridge();
+    if (!raw || typeof raw.getPowerDiagnostics !== 'function') return null;
+    return safeJsonParse(raw.getPowerDiagnostics(), null);
   }
 
   configureBackend(httpsBaseUrl, tokenOrEmpty) {

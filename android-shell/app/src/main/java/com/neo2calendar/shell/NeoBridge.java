@@ -13,6 +13,7 @@ import android.webkit.JavascriptInterface;
 
 import androidx.webkit.WebViewCompat;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -30,6 +31,8 @@ public class NeoBridge {
         void onApplyOrientation(String mode);
         void onDispatchProxyResponse(String resJson);
         void onDispatchRuntimeState(String stateJson);
+        int getSystemScreenOffTimeoutMs();
+        boolean isKeepScreenOnApplied();
     }
 
     private static final String PREFS_NAME = "neo2_shell_prefs";
@@ -44,8 +47,10 @@ public class NeoBridge {
     private final HostCallback hostCallback;
     private final SharedPreferences prefs;
 
+    private final Object ttsLock = new Object();
     private TextToSpeech tts;
     private volatile boolean ttsReady = false;
+    private boolean isShutdown = false;
     private long lastSpeakElapsedMs = 0L;
 
     public NeoBridge(
@@ -61,25 +66,47 @@ public class NeoBridge {
         this.proxyClient = proxyClient;
         this.hostCallback = hostCallback;
         this.prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        initTts();
     }
 
-    private void initTts() {
+    private void initTtsLocked() {
         try {
-            tts = new TextToSpeech(appContext, status -> {
-                if (status == TextToSpeech.SUCCESS && tts != null) {
-                    int langRes = tts.setLanguage(Locale.SIMPLIFIED_CHINESE);
-                    ttsReady = (langRes != TextToSpeech.LANG_MISSING_DATA && langRes != TextToSpeech.LANG_NOT_SUPPORTED);
-                    if (!ttsReady) {
-                        int fallbackRes = tts.setLanguage(Locale.getDefault());
-                        ttsReady = (fallbackRes != TextToSpeech.LANG_MISSING_DATA && fallbackRes != TextToSpeech.LANG_NOT_SUPPORTED);
+            final TextToSpeech[] createdRef = new TextToSpeech[1];
+            TextToSpeech created = new TextToSpeech(appContext, status -> {
+                synchronized (ttsLock) {
+                    TextToSpeech instance = createdRef[0] != null ? createdRef[0] : tts;
+                    if (isShutdown) {
+                        if (instance != null) {
+                            try {
+                                instance.stop();
+                                instance.shutdown();
+                            } catch (Exception ignored) {
+                                // ignore teardown failure
+                            }
+                        }
+                        return;
                     }
-                } else {
-                    ttsReady = false;
+                    if (instance == null || tts != instance) {
+                        return;
+                    }
+                    if (status == TextToSpeech.SUCCESS) {
+                        int langRes = instance.setLanguage(Locale.SIMPLIFIED_CHINESE);
+                        ttsReady = (langRes != TextToSpeech.LANG_MISSING_DATA
+                                && langRes != TextToSpeech.LANG_NOT_SUPPORTED);
+                        if (!ttsReady) {
+                            int fallbackRes = instance.setLanguage(Locale.getDefault());
+                            ttsReady = (fallbackRes != TextToSpeech.LANG_MISSING_DATA
+                                    && fallbackRes != TextToSpeech.LANG_NOT_SUPPORTED);
+                        }
+                    } else {
+                        ttsReady = false;
+                    }
                 }
             });
+            createdRef[0] = created;
+            tts = created;
         } catch (Exception e) {
             ttsReady = false;
+            tts = null;
         }
     }
 
@@ -99,16 +126,8 @@ public class NeoBridge {
             IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
             Intent status = appContext.registerReceiver(null, filter);
             if (status != null) {
-                int level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-                int scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-                if (level >= 0 && scale > 0) {
-                    levelPct = Math.round((level * 100f) / scale);
-                }
-                int plugged = status.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
-                int chargeState = status.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-                charging = plugged != 0
-                        || chargeState == BatteryManager.BATTERY_STATUS_CHARGING
-                        || chargeState == BatteryManager.BATTERY_STATUS_FULL;
+                levelPct = MainActivity.extractBatteryLevelPct(status);
+                charging = MainActivity.isBatteryIntentCharging(status);
             }
         } catch (Exception ignored) {
             // fallback to unknown
@@ -209,6 +228,58 @@ public class NeoBridge {
     }
 
     @JavascriptInterface
+    public boolean setKeepScreenOnMode(String mode) {
+        boolean accepted = lifecycleController.setKeepScreenOnMode(mode);
+        if (accepted && hostCallback != null) {
+            hostCallback.onApplyWindowState();
+        }
+        return accepted;
+    }
+
+    @JavascriptInterface
+    public String getKeepScreenOnMode() {
+        return lifecycleController.getKeepScreenOnMode();
+    }
+
+    @JavascriptInterface
+    public String getPowerDiagnostics() {
+        JSONObject obj = new JSONObject();
+        try {
+            int screenOffTimeoutMs = hostCallback != null
+                    ? hostCallback.getSystemScreenOffTimeoutMs() : -1;
+            boolean keepScreenOnActive = hostCallback != null
+                    && hostCallback.isKeepScreenOnApplied();
+            int batteryLevel = -1;
+            try {
+                IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+                Intent status = appContext.registerReceiver(null, filter);
+                if (status != null) {
+                    batteryLevel = MainActivity.extractBatteryLevelPct(status);
+                }
+            } catch (Exception ignored) {
+                // unknown battery
+            }
+
+            obj.put("screenOffTimeoutMs", screenOffTimeoutMs);
+            obj.put("keepScreenOnActive", keepScreenOnActive);
+            obj.put("keepScreenOnMode", lifecycleController.getKeepScreenOnMode());
+            obj.put("runtimeState", lifecycleController.getCurrentState().name());
+            try {
+                obj.put("nightPolicy", new JSONObject(lifecycleController.getNightPolicyJson()));
+            } catch (JSONException e) {
+                obj.put("nightPolicy", JSONObject.NULL);
+            }
+            obj.put("batteryLevel", batteryLevel >= 0 ? batteryLevel : JSONObject.NULL);
+            obj.put("charging", lifecycleController.isCharging());
+            obj.put("lifecycleLogs",
+                    new JSONArray(lifecycleController.getLifecycleEventsSnapshot()));
+        } catch (JSONException ignored) {
+            // unreachable with primitive values
+        }
+        return obj.toString();
+    }
+
+    @JavascriptInterface
     public boolean configureBackend(String httpsBaseUrl, String tokenOrEmpty) {
         return credentialStore.configureBackend(httpsBaseUrl, tokenOrEmpty);
     }
@@ -240,10 +311,23 @@ public class NeoBridge {
     }
 
     @JavascriptInterface
-    public synchronized boolean speak(String text) {
-        if (!ttsReady || tts == null) {
-            return false;
+    public boolean speak(String text) {
+        synchronized (ttsLock) {
+            if (isShutdown) {
+                return false;
+            }
+            if (tts == null) {
+                initTtsLocked();
+                return false;
+            }
+            if (!ttsReady) {
+                return false;
+            }
+            return speakLocked(text);
         }
+    }
+
+    private boolean speakLocked(String text) {
         if (lifecycleController.getCurrentState() != LifecycleStateController.RuntimeState.ACTIVE) {
             return false;
         }
@@ -264,15 +348,18 @@ public class NeoBridge {
     }
 
     public void shutdown() {
-        ttsReady = false;
-        if (tts != null) {
-            try {
-                tts.stop();
-                tts.shutdown();
-            } catch (Exception ignored) {
-                // ignore
+        synchronized (ttsLock) {
+            isShutdown = true;
+            ttsReady = false;
+            if (tts != null) {
+                try {
+                    tts.stop();
+                    tts.shutdown();
+                } catch (Exception ignored) {
+                    // ignore
+                }
+                tts = null;
             }
-            tts = null;
         }
     }
 }

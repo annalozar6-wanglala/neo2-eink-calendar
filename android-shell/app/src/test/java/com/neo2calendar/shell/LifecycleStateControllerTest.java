@@ -1,5 +1,7 @@
 package com.neo2calendar.shell;
 
+import android.view.WindowManager;
+
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -78,5 +80,58 @@ public class LifecycleStateControllerTest {
                 LifecycleStateController.resolveWindowBrightness(0.8f, LifecycleStateController.RuntimeState.ACTIVE, dimPolicy),
                 0.001f
         );
+        assertEquals(
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE,
+                LifecycleStateController.resolveWindowBrightness(
+                        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE,
+                        LifecycleStateController.RuntimeState.NIGHT_DIM,
+                        dimPolicy),
+                0.001f
+        );
+    }
+
+    @Test
+    public void nightPolicyDefaultsToRelease() {
+        assertEquals("release", LifecycleStateController.NightPolicy.defaultPolicy().mode);
+        assertEquals("release", LifecycleStateController.NightPolicy.fromJson("{}").mode);
+        assertEquals("dim", LifecycleStateController.NightPolicy.fromJson("{\"mode\":\"dim\"}").mode);
+        assertEquals(
+                "release",
+                LifecycleStateController.NightPolicy.fromJson("{\"mode\":\"invalid\"}").mode
+        );
+    }
+
+    @Test
+    public void keepScreenOnModeEvaluatesChargingAndState() {
+        // daytime: screen stays on while ACTIVE/NIGHT_DIM regardless of charging
+        assertTrue(LifecycleStateController.shouldKeepScreenOn(
+                LifecycleStateController.RuntimeState.ACTIVE, "daytime", false));
+        assertTrue(LifecycleStateController.shouldKeepScreenOn(
+                LifecycleStateController.RuntimeState.NIGHT_DIM, "daytime", false));
+        assertFalse(LifecycleStateController.shouldKeepScreenOn(
+                LifecycleStateController.RuntimeState.BACKGROUND, "daytime", true));
+
+        // charging_only: only keeps screen on when charging (within ACTIVE/NIGHT_DIM)
+        assertTrue(LifecycleStateController.shouldKeepScreenOn(
+                LifecycleStateController.RuntimeState.ACTIVE, "charging_only", true));
+        assertFalse(LifecycleStateController.shouldKeepScreenOn(
+                LifecycleStateController.RuntimeState.ACTIVE, "charging_only", false));
+        assertFalse(LifecycleStateController.shouldKeepScreenOn(
+                LifecycleStateController.RuntimeState.BACKGROUND, "charging_only", true));
+
+        // never: always releases
+        assertFalse(LifecycleStateController.shouldKeepScreenOn(
+                LifecycleStateController.RuntimeState.ACTIVE, "never", true));
+        assertFalse(LifecycleStateController.shouldKeepScreenOn(
+                LifecycleStateController.RuntimeState.NIGHT_DIM, "never", true));
+    }
+
+    @Test
+    public void normalizeKeepScreenOnModeFallsBackToDaytime() {
+        assertEquals("daytime", LifecycleStateController.normalizeKeepScreenOnMode("daytime"));
+        assertEquals("charging_only", LifecycleStateController.normalizeKeepScreenOnMode("charging_only"));
+        assertEquals("never", LifecycleStateController.normalizeKeepScreenOnMode("never"));
+        assertEquals("daytime", LifecycleStateController.normalizeKeepScreenOnMode("invalid"));
+        assertEquals("daytime", LifecycleStateController.normalizeKeepScreenOnMode(null));
     }
 }

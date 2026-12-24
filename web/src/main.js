@@ -406,6 +406,7 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
         const res = storage.saveConfig(partial);
         config = res.config;
         redrawCtrl.setAutoEnabled(Boolean(config.autoRedraw));
+        syncAutoRedrawTimer();
         if (partial.location) {
           weatherService.setLocation(config.location);
           weatherService.refresh({ force: true });
@@ -448,8 +449,29 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     renderActiveView();
   }
 
-  // Clock controller: aligned to system minute, deduped against native tick
+  function shouldRefreshGallery(dateStr = todayDateStr) {
+    const gSnap = galleryService.getSnapshot();
+    return gSnap.items.length === 0 || (Boolean(dateStr) && gSnap.cachedDate !== dateStr);
+  }
+
+  let autoRedrawTimerId = null;
+  function syncAutoRedrawTimer() {
+    if (autoRedrawTimerId !== null) {
+      clearInterval(autoRedrawTimerId);
+      autoRedrawTimerId = null;
+    }
+    if (!destroyed && Boolean(config.autoRedraw) && state.runtimeState === 'ACTIVE') {
+      autoRedrawTimerId = setInterval(() => {
+        if (config.autoRedraw && state.runtimeState === 'ACTIVE') {
+          redrawCtrl.triggerAutoIfIdle();
+        }
+      }, (config.autoRedrawIntervalMin || 30) * 60 * 1000);
+    }
+  }
+
+  // Clock controller: aligned to system minute, deduped against native tick with grace delay
   const clock = new ClockController({
+    nativeTickGraceMs: bridge.isNativeShell() ? 5000 : 0,
     onTick: (nextParts) => {
       clockParts = nextParts;
       if (!dateOverride) {
@@ -475,16 +497,23 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
     state.runtimeState = next.state;
     redrawCtrl.onRuntimeStateChanged(next.state);
     if (next.state === 'ACTIVE') {
-      clock.handleVisibilityChange(true);
+      // Sync clock/date first so todayDateStr is updated before stale-gallery check
+      if (!clock._running) {
+        clock.start();
+      } else {
+        clock.handleVisibilityChange(true);
+      }
       weatherService.startPolling();
       newsService.startPolling();
-      if (galleryService.getSnapshot().items.length === 0) {
+      syncAutoRedrawTimer();
+      if (shouldRefreshGallery(todayDateStr)) {
         galleryService.refresh({ force: false, dateStr: todayDateStr });
       }
     } else {
       clock.handleVisibilityChange(false);
       weatherService.stopPolling();
       newsService.stopPolling();
+      syncAutoRedrawTimer();
     }
   });
 
@@ -495,31 +524,30 @@ export function bootstrapApp(mountEl = document.getElementById('app')) {
   window.addEventListener('resize', () => renderActiveView());
   window.addEventListener('online', () => {
     renderTopbar();
+    if (state.runtimeState !== 'ACTIVE') return;
     weatherService.refresh({ force: false });
     newsService.refresh({ force: false });
-    if (galleryService.getSnapshot().items.length === 0) {
+    if (shouldRefreshGallery(todayDateStr)) {
       galleryService.refresh({ force: true, dateStr: todayDateStr });
     }
   });
   window.addEventListener('offline', () => renderTopbar());
 
-  // Optional periodic auto-redraw timer (only fires when user explicitly enabled it)
-  const autoRedrawTimer = setInterval(() => {
-    if (config.autoRedraw) {
-      redrawCtrl.triggerAutoIfIdle();
-    }
-  }, (config.autoRedrawIntervalMin || 30) * 60 * 1000);
-
   renderAll();
-  clock.start();
-  weatherService.startPolling();
-  newsService.startPolling();
-  galleryService.refresh({ force: false, dateStr: todayDateStr });
+  if (state.runtimeState === 'ACTIVE') {
+    clock.start();
+    weatherService.startPolling();
+    newsService.startPolling();
+    syncAutoRedrawTimer();
+    galleryService.refresh({ force: false, dateStr: todayDateStr });
+  } else {
+    clock.stop();
+  }
 
   const instance = {
     destroy() {
       destroyed = true;
-      clearInterval(autoRedrawTimer);
+      syncAutoRedrawTimer();
       clock.stop();
       weatherService.stopPolling();
       newsService.stopPolling();

@@ -47,12 +47,24 @@ export class DailyGalleryService {
     this._cachedDate = '';
     this._loading = false;
     this._destroyed = false;
+    this._inFlightPromise = null;
+    this._inFlightDateStr = '';
+    this._inFlightForce = false;
+    this._requestSeq = 0;
+    this._pendingRequest = null;
+    this._pendingFollowUpPromise = null;
     this._loadCache();
   }
 
   destroy() {
     this._destroyed = true;
     this._onUpdate = null;
+    this._requestSeq += 1;
+    this._pendingRequest = null;
+    this._inFlightPromise = null;
+    this._inFlightDateStr = '';
+    this._inFlightForce = false;
+    this._pendingFollowUpPromise = null;
   }
 
   getSnapshot() {
@@ -66,46 +78,102 @@ export class DailyGalleryService {
 
   async refresh({ force = false, dateStr = '' } = {}) {
     if (this._destroyed || !this._fetch) return this.getSnapshot();
+    const normDate = String(dateStr || '');
+    const wantForce = Boolean(force);
+
+    if (this._inFlightPromise) {
+      if (normDate === this._inFlightDateStr && (!wantForce || this._inFlightForce)) {
+        return this._inFlightPromise;
+      }
+      if (!this._pendingRequest) {
+        this._pendingRequest = { force: wantForce, dateStr: normDate };
+      } else {
+        this._pendingRequest = {
+          force: this._pendingRequest.force || wantForce,
+          dateStr: normDate || this._pendingRequest.dateStr
+        };
+      }
+      if (!this._pendingFollowUpPromise) {
+        const waitFlight = this._inFlightPromise;
+        this._pendingFollowUpPromise = waitFlight.then(() => {
+          this._pendingFollowUpPromise = null;
+          if (this._destroyed) return this.getSnapshot();
+          const nextReq = this._pendingRequest;
+          this._pendingRequest = null;
+          if (nextReq) {
+            return this.refresh(nextReq);
+          }
+          if (this._loading) {
+            this._loading = false;
+            this._notify();
+          }
+          return this.getSnapshot();
+        });
+      }
+      return this._pendingFollowUpPromise;
+    }
+
     const now = this._now();
-    const dateMatched = !dateStr || this._cachedDate === dateStr;
-    if (!force && dateMatched && this._items.length > 0 && (now - this._fetchedAtMs) < GALLERY_TTL_MS) {
+    const dateMatched = !normDate || this._cachedDate === normDate;
+    if (!wantForce && dateMatched && this._items.length > 0 && (now - this._fetchedAtMs) < GALLERY_TTL_MS) {
+      if (this._loading) {
+        this._loading = false;
+        this._notify();
+      }
       return this.getSnapshot();
     }
 
+    const seq = ++this._requestSeq;
+    this._inFlightDateStr = normDate;
+    this._inFlightForce = wantForce;
+
+    const runPromise = (async () => {
+      try {
+        // 1. Primary: same-origin NativeFeedProxy / LAN preview server AI Daily Edition
+        const localItems = await this._tryFetchPreviewGallery(wantForce);
+        if (!this._destroyed && seq === this._requestSeq) {
+          if (localItems && localItems.length > 0) {
+            pushGalleryDiag(`feed proxy OK: ${localItems.length} items (inline=${Boolean(localItems[0].imageDataUrl)})`);
+            this._items = localItems;
+            this._fetchedAtMs = this._now();
+            this._cachedDate = normDate || localItems[0].date || '';
+            this._saveCache();
+          } else {
+            pushGalleryDiag('feed proxy empty/fail, trying direct CDN');
+            // 2. Fallback: direct CORS jsDelivr CDN (for standalone browser hosting without proxy)
+            const cdnItems = await this._tryFetchCdnDirect(normDate);
+            if (!this._destroyed && seq === this._requestSeq) {
+              if (cdnItems && cdnItems.length > 0) {
+                pushGalleryDiag(`feed CDN direct OK: ${cdnItems.length} items (inline=${Boolean(cdnItems[0].imageDataUrl)})`);
+                this._items = cdnItems;
+                this._fetchedAtMs = this._now();
+                this._cachedDate = normDate || cdnItems[0].date || '';
+                this._saveCache();
+              } else {
+                pushGalleryDiag('feed CDN direct failed');
+              }
+            }
+          }
+        }
+      } finally {
+        if (seq === this._requestSeq) {
+          this._inFlightPromise = null;
+          this._inFlightDateStr = '';
+          this._inFlightForce = false;
+          if (!this._pendingRequest || this._destroyed) {
+            this._loading = false;
+            this._notify();
+          }
+        }
+      }
+      return this.getSnapshot();
+    })();
+
+    // Register in-flight promise BEFORE synchronous _notify() to prevent re-entrant duplicate fetches
+    this._inFlightPromise = runPromise;
     this._loading = true;
     this._notify();
-
-    try {
-      // 1. Primary: same-origin NativeFeedProxy / LAN preview server AI Daily Edition
-      const localItems = await this._tryFetchPreviewGallery(force);
-      if (this._destroyed) return this.getSnapshot();
-      if (localItems && localItems.length > 0) {
-        pushGalleryDiag(`feed proxy OK: ${localItems.length} items (inline=${Boolean(localItems[0].imageDataUrl)})`);
-        this._items = localItems;
-        this._fetchedAtMs = this._now();
-        this._cachedDate = dateStr || localItems[0].date || '';
-        this._saveCache();
-        return this.getSnapshot();
-      }
-      pushGalleryDiag('feed proxy empty/fail, trying direct CDN');
-
-      // 2. Fallback: direct CORS jsDelivr CDN (for standalone browser hosting without proxy)
-      const cdnItems = await this._tryFetchCdnDirect(dateStr);
-      if (this._destroyed) return this.getSnapshot();
-      if (cdnItems && cdnItems.length > 0) {
-        pushGalleryDiag(`feed CDN direct OK: ${cdnItems.length} items (inline=${Boolean(cdnItems[0].imageDataUrl)})`);
-        this._items = cdnItems;
-        this._fetchedAtMs = this._now();
-        this._cachedDate = dateStr || cdnItems[0].date || '';
-        this._saveCache();
-      } else {
-        pushGalleryDiag('feed CDN direct failed');
-      }
-      return this.getSnapshot();
-    } finally {
-      this._loading = false;
-      this._notify();
-    }
+    return runPromise;
   }
 
   async _tryFetchPreviewGallery(force = false) {

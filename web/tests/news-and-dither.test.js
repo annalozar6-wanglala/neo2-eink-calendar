@@ -4,6 +4,7 @@ import { NewsService } from '../src/core/news.js';
 import { DailyGalleryService } from '../src/core/gallery-feed.js';
 import { StorageManager } from '../src/core/storage.js';
 import { renderGalleryView } from '../src/views/gallery-view.js';
+import { formatScreenOffTimeout } from '../src/components/settings-modal.js';
 
 function createMemBackend() {
   const map = new Map();
@@ -204,5 +205,128 @@ describe('eink-dither.js & news.js', () => {
       host.remove();
       globalThis.Image = OrigImage;
     }
+  });
+
+  it('deduplicates concurrent gallery refreshes and coalesces force/date follow-ups cleanly', async () => {
+    const makeDeferred = () => {
+      let resolve;
+      const promise = new Promise((r) => { resolve = r; });
+      return { promise, resolve };
+    };
+
+    const backend = createMemBackend();
+    const setSpy = vi.spyOn(backend, 'setItem');
+    const calls = [];
+    const deferreds = [];
+
+    const fetchFn = vi.fn((url) => {
+      calls.push(String(url));
+      const d = makeDeferred();
+      deferreds.push(d);
+      return d.promise;
+    });
+
+    const loadingStates = [];
+    const svc = new DailyGalleryService({
+      storage: new StorageManager(backend),
+      fetchFn,
+      onUpdate: (snap) => loadingStates.push(snap.loading)
+    });
+
+    // 1. Two parallel same-date non-force refreshes share 1 fetch & 1 localStorage write
+    const p1 = svc.refresh({ force: false, dateStr: '2026-12-23' });
+    const p2 = svc.refresh({ force: false, dateStr: '2026-12-23' });
+    expect(calls).toHaveLength(1);
+    deferreds[0].resolve({
+      ok: true,
+      json: async () => ({
+        date: '2026-12-23',
+        items: [{ id: 'a1', date: '2026-12-23', title: '旧画', imageUrl: '/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net%2F1.jpg' }]
+      })
+    });
+    const [s1, s2] = await Promise.all([p1, p2]);
+    expect(s1.items[0].title).toBe('旧画');
+    expect(s2.items[0].title).toBe('旧画');
+    const galleryWrites1 = setSpy.mock.calls.filter(([k]) => k === 'neo2_daily_gallery_v2').length;
+    expect(galleryWrites1).toBe(1);
+
+    // 2. Non-force followed by force coalesces into a single follow-up without premature loading=false
+    const p3 = svc.refresh({ force: false, dateStr: '2026-12-24' });
+    const p4 = svc.refresh({ force: true, dateStr: '2026-12-24' });
+    expect(calls).toHaveLength(2);
+    deferreds[1].resolve({
+      ok: true,
+      json: async () => ({
+        date: '2026-12-24',
+        items: [{ id: 'a2', date: '2026-12-24', title: '新画一', imageUrl: '/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net%2F2.jpg' }]
+      })
+    });
+    await p3;
+    // Still loading while coalesced forced follow-up executes
+    expect(svc.getSnapshot().loading).toBe(true);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toContain('force=1');
+    deferreds[2].resolve({
+      ok: true,
+      json: async () => ({
+        date: '2026-12-24',
+        items: [{ id: 'a3', date: '2026-12-24', title: '新画强制', imageUrl: '/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net%2F3.jpg' }]
+      })
+    });
+    const s4 = await p4;
+    expect(s4.items[0].title).toBe('新画强制');
+    expect(s4.cachedDate).toBe('2026-12-24');
+    expect(s4.loading).toBe(false);
+
+    // 3. Force followed by same-date non-force shares the active forced flight (1 fetch)
+    const p5 = svc.refresh({ force: true, dateStr: '2026-12-24' });
+    const p6 = svc.refresh({ force: false, dateStr: '2026-12-24' });
+    expect(calls).toHaveLength(4);
+    deferreds[3].resolve({
+      ok: true,
+      json: async () => ({
+        date: '2026-12-24',
+        items: [{ id: 'a4', date: '2026-12-24', title: '共享强制', imageUrl: '/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net%2F4.jpg' }]
+      })
+    });
+    const [s5, s6] = await Promise.all([p5, p6]);
+    expect(s5.items[0].title).toBe('共享强制');
+    expect(s6.items[0].title).toBe('共享强制');
+    expect(calls).toHaveLength(4);
+
+    // 4. Different dateStr arriving mid-flight triggers coalesced follow-up for the new date
+    const p7 = svc.refresh({ force: true, dateStr: '2026-12-24' });
+    const p8 = svc.refresh({ force: false, dateStr: '2026-12-25' });
+    expect(calls).toHaveLength(5);
+    deferreds[4].resolve({
+      ok: true,
+      json: async () => ({
+        date: '2026-12-24',
+        items: [{ id: 'a5', date: '2026-12-24', title: '24日', imageUrl: '/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net%2F5.jpg' }]
+      })
+    });
+    await p7;
+    expect(calls).toHaveLength(6);
+    deferreds[5].resolve({
+      ok: true,
+      json: async () => ({
+        date: '2026-12-25',
+        items: [{ id: 'a6', date: '2026-12-25', title: '25日新画', imageUrl: '/api/preview/image?url=https%3A%2F%2Fcdn.jsdelivr.net%2F6.jpg' }]
+      })
+    });
+    const s8 = await p8;
+    expect(s8.cachedDate).toBe('2026-12-25');
+    expect(s8.items[0].title).toBe('25日新画');
+    expect(s8.loading).toBe(false);
+  });
+
+  it('formats Android SCREEN_OFF_TIMEOUT values and sentinel warnings consistently', () => {
+    expect(formatScreenOffTimeout(-1)).toBe('未知');
+    expect(formatScreenOffTimeout(null)).toBe('未知');
+    expect(formatScreenOffTimeout(0)).toContain('永不');
+    expect(formatScreenOffTimeout(2147483647)).toContain('永不');
+    expect(formatScreenOffTimeout(7200000)).toContain('120 分钟');
+    expect(formatScreenOffTimeout(300000)).toBe('5 分钟');
+    expect(formatScreenOffTimeout(30000)).toBe('30 秒');
   });
 });

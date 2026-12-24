@@ -66,15 +66,18 @@ export class ClockController {
     nowProvider = () => Date.now(),
     setTimeoutFn = (fn, ms) => setTimeout(fn, ms),
     clearTimeoutFn = (id) => clearTimeout(id),
-    useShanghaiTime = false
+    useShanghaiTime = false,
+    nativeTickGraceMs = 0
   } = {}) {
     this._onTick = onTick;
     this._now = nowProvider;
     this._setTimeout = setTimeoutFn;
     this._clearTimeout = clearTimeoutFn;
     this._useShanghaiTime = useShanghaiTime;
+    this._nativeTickGraceMs = Math.max(0, Number(nativeTickGraceMs) || 0);
     this._timerId = null;
     this._running = false;
+    this._visible = true;
     this._lastMinuteKey = null;
     this._lastDateStr = null;
   }
@@ -82,6 +85,7 @@ export class ClockController {
   start() {
     if (this._running) return;
     this._running = true;
+    this._visible = true;
     this._emitIfChanged(this._now(), 'start');
     this._scheduleNext();
   }
@@ -92,7 +96,7 @@ export class ClockController {
   }
 
   handleNativeTick(epochMs) {
-    if (!this._running) return;
+    if (!this._running || !this._visible) return;
     this._clearTimer();
     const ts = Number.isFinite(epochMs) ? epochMs : this._now();
     this._emitIfChanged(ts, 'native');
@@ -100,16 +104,15 @@ export class ClockController {
   }
 
   handleVisibilityChange(visible = true) {
-    if (!this._running) return;
+    this._visible = Boolean(visible);
     this._clearTimer();
-    if (visible) {
-      this._emitIfChanged(this._now(), 'visibility');
-      this._scheduleNext();
-    }
+    if (!this._running || !this._visible) return;
+    this._emitIfChanged(this._now(), 'visibility');
+    this._scheduleNext();
   }
 
   forceSync() {
-    if (!this._running) return;
+    if (!this._running || !this._visible) return;
     this._clearTimer();
     this._emitIfChanged(this._now(), 'sync');
     this._scheduleNext();
@@ -123,14 +126,15 @@ export class ClockController {
   }
 
   _scheduleNext() {
-    if (!this._running) return;
+    if (!this._running || !this._visible) return;
     this._clearTimer();
     const now = this._now();
     const remainder = now % 60000;
-    const delay = remainder === 0 ? 60000 : 60000 - remainder;
+    const baseDelay = remainder === 0 ? 60000 : 60000 - remainder;
+    const delay = baseDelay + this._nativeTickGraceMs;
     this._timerId = this._setTimeout(() => {
       this._timerId = null;
-      if (!this._running) return;
+      if (!this._running || !this._visible) return;
       this._emitIfChanged(this._now(), 'timer');
       this._scheduleNext();
     }, delay);

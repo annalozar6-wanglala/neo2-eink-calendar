@@ -81,4 +81,87 @@ describe('clock.js', () => {
     expect(parts.m1).toBe('0');
     expect(parts.m2).toBe('4');
   });
+
+  it('applies nativeTickGraceMs consistently and recovers if native tick is dropped', () => {
+    let now = Date.UTC(2026, 11, 24, 1, 10, 20); // 09:10:20 CST
+    const scheduled = [];
+    let nextId = 1;
+    const ticks = [];
+
+    const clock = new ClockController({
+      nowProvider: () => now,
+      useShanghaiTime: true,
+      nativeTickGraceMs: 5000,
+      setTimeoutFn: (fn, ms) => {
+        const id = nextId++;
+        scheduled.push({ id, fn, ms });
+        return id;
+      },
+      clearTimeoutFn: vi.fn(),
+      onTick: (t) => ticks.push(t)
+    });
+
+    clock.start();
+    expect(ticks).toHaveLength(1);
+    expect(scheduled[0].ms).toBe(40000 + 5000); // 60000 - 20000 + 5000
+
+    // Native tick arrives right at 09:11:00 before fallback timer fires
+    now = Date.UTC(2026, 11, 24, 1, 11, 0);
+    clock.handleNativeTick(now);
+    expect(ticks).toHaveLength(2);
+    expect(ticks[1].hhmm).toBe('09:11');
+    expect(scheduled[scheduled.length - 1].ms).toBe(60000 + 5000);
+
+    // If native tick at 09:12:00 is dropped, fallback fires at 09:12:05 and recovers
+    now = Date.UTC(2026, 11, 24, 1, 12, 5);
+    scheduled[scheduled.length - 1].fn();
+    expect(ticks).toHaveLength(3);
+    expect(ticks[2].hhmm).toBe('09:12');
+    expect(scheduled[scheduled.length - 1].ms).toBe(55000 + 5000);
+
+    clock.stop();
+  });
+
+  it('ignores late native ticks while hidden/inactive and does not rearm timer', () => {
+    let now = Date.UTC(2026, 11, 24, 15, 0, 0); // 23:00:00 CST
+    const scheduled = [];
+    const cleared = [];
+    let nextId = 1;
+    const ticks = [];
+
+    const clock = new ClockController({
+      nowProvider: () => now,
+      useShanghaiTime: true,
+      nativeTickGraceMs: 5000,
+      setTimeoutFn: (fn, ms) => {
+        const id = nextId++;
+        scheduled.push({ id, fn, ms });
+        return id;
+      },
+      clearTimeoutFn: (id) => cleared.push(id),
+      onTick: (t) => ticks.push(t)
+    });
+
+    clock.start();
+    expect(scheduled).toHaveLength(1);
+
+    clock.handleVisibilityChange(false);
+    expect(cleared).toContain(1);
+
+    // Late native tick during night/background must be ignored and not schedule a new timer
+    now = Date.UTC(2026, 11, 24, 15, 1, 0);
+    clock.handleNativeTick(now);
+    expect(ticks).toHaveLength(1);
+    expect(scheduled).toHaveLength(1);
+
+    // Resuming visible restores tick and timer with grace delay
+    now = Date.UTC(2026, 11, 24, 23, 0, 0); // 07:00:00 CST next day
+    clock.handleVisibilityChange(true);
+    expect(ticks).toHaveLength(2);
+    expect(ticks[1].dateChanged).toBe(true);
+    expect(scheduled).toHaveLength(2);
+    expect(scheduled[1].ms).toBe(60000 + 5000);
+
+    clock.stop();
+  });
 });

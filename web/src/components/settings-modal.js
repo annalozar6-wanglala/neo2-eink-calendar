@@ -1,5 +1,27 @@
 import { PRESET_CITIES } from '../core/weather.js';
 
+export function formatScreenOffTimeout(ms) {
+  if (ms === null || ms === undefined || ms === '') return '未知';
+  const num = Number(ms);
+  if (!Number.isFinite(num) || num < 0) return '未知';
+  if (num === 0 || num >= 2147000000) {
+    return '永不（提示：系统休眠设为永不时，释放常亮锁后可能仍不会自动休眠，建议改为 5–15 分钟）';
+  }
+  if (num > 3600000) {
+    return `${Math.round(num / 60000)} 分钟（提示：偏长，建议改为 5–15 分钟）`;
+  }
+  if (num >= 60000) {
+    return `${Math.round(num / 60000)} 分钟`;
+  }
+  return `${Math.max(1, Math.round(num / 1000))} 秒`;
+}
+
+function formatKeepScreenOnModeLabel(mode) {
+  if (mode === 'charging_only') return '仅充电常亮';
+  if (mode === 'never') return '始终跟随系统';
+  return '白天常亮';
+}
+
 function h(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   const keys = Object.keys(attrs);
@@ -131,12 +153,13 @@ export function renderSettingsModal(container, ctx) {
   layoutGroup.appendChild(layoutRow);
   body.appendChild(layoutGroup);
 
-  // 2b. Native Android APK Controls (Hardware Orientation Lock & Night Policy)
+  // 2b. Native Android APK Controls (Hardware Orientation Lock, Keep-Screen-On & Night Policy)
   const caps = bridge.getCapabilities();
   const runtime = bridge.getRuntimeState();
   if (caps.isNativeShell) {
     const curOrient = bridge.getOrientationMode();
     const curNight = bridge.getNightPolicy();
+    const curKeepMode = typeof bridge.getKeepScreenOnMode === 'function' ? bridge.getKeepScreenOnMode() : 'daytime';
     const nativeStatus = h('div', { className: 'settings-note', textContent: `当前运行态：${runtime.state}` });
 
     const orientRow = h('div', { className: 'city-grid' });
@@ -159,6 +182,27 @@ export function renderSettingsModal(container, ctx) {
       );
     });
 
+    const keepModeRow = h('div', { className: 'city-grid' });
+    [
+      { key: 'daytime', label: '白天常亮' },
+      { key: 'charging_only', label: '仅充电常亮' },
+      { key: 'never', label: '始终跟随系统' }
+    ].forEach((km) => {
+      keepModeRow.appendChild(
+        h('button', {
+          type: 'button',
+          className: `city-btn${curKeepMode === km.key ? ' active' : ''}`,
+          textContent: km.label,
+          onClick: () => {
+            if (typeof bridge.setKeepScreenOnMode === 'function' && bridge.setKeepScreenOnMode(km.key)) {
+              nativeStatus.textContent = `常亮锁策略已生效：${km.label}`;
+              onUpdateConfig({});
+            }
+          }
+        })
+      );
+    });
+
     const nightStartInput = h('input', {
       className: 'settings-input',
       type: 'text',
@@ -174,7 +218,7 @@ export function renderSettingsModal(container, ctx) {
 
     const applyNightPolicy = (nextMode) => {
       const next = {
-        mode: nextMode || curNight.mode || 'dim',
+        mode: nextMode || curNight.mode || 'release',
         start: nightStartInput.value.trim() || '23:00',
         end: nightEndInput.value.trim() || '07:00',
         dimLevel: Number.isFinite(Number(curNight.dimLevel)) ? Number(curNight.dimLevel) : 0.08
@@ -214,9 +258,15 @@ export function renderSettingsModal(container, ctx) {
       h('div', { className: 'settings-group-title', textContent: 'Neo 2 专属控制（APK 硬件与夜间策略）' }),
       h('div', { className: 'settings-note', textContent: '物理方向锁定（不随桌面摆放误旋转）：' }),
       orientRow,
+      h('div', { className: 'settings-note', textContent: '常亮锁策略（纯电池续航关键）：' }),
+      keepModeRow,
       h('div', { className: 'settings-note', textContent: '夜间省电策略（夜间自动暂停轮询，保护电池）：' }),
       nightModeRow,
       h('div', { className: 'settings-inline-row' }, [nightStartInput, nightEndInput, saveNightTimeBtn]),
+      h('div', {
+        className: 'settings-note',
+        textContent: '提示：「夜间允许休眠」与「仅充电常亮」均需配合 Neo 2 系统设置中的「自动休眠（建议 5–15 分钟）」才会真正进入深度休眠。'
+      }),
       nativeStatus
     ]);
     body.appendChild(nativeGroup);
@@ -330,14 +380,41 @@ export function renderSettingsModal(container, ctx) {
     `UA: ${navigator.userAgent}`
   ].filter(Boolean);
   const diagBox = h('div', { className: 'diag-table', textContent: diagLines.join('\n') });
+  const powerDiagBox = caps.isNativeShell
+    ? h('div', { className: 'diag-table', textContent: '读取续航与休眠状态中…' })
+    : null;
   const galleryLogBox = h('div', { className: 'diag-table', textContent: '加载画报与网络日志中…' });
 
+  const renderPowerDiag = () => {
+    if (!powerDiagBox || typeof bridge.getPowerDiagnostics !== 'function') return [];
+    const pd = bridge.getPowerDiagnostics();
+    if (!pd) {
+      powerDiagBox.textContent = '续航与休眠诊断不可用';
+      return [];
+    }
+    const batLabel = pd.batteryLevel !== null && pd.batteryLevel !== undefined && Number.isFinite(Number(pd.batteryLevel))
+      ? `${Math.round(Number(pd.batteryLevel))}%`
+      : '未知';
+    const powerLines = [
+      `系统配置自动休眠：${formatScreenOffTimeout(pd.screenOffTimeoutMs)}`,
+      `常亮锁状态：${pd.keepScreenOnActive ? '开启' : '已释放'} · 常亮策略：${formatKeepScreenOnModeLabel(pd.keepScreenOnMode)} · 电量：${batLabel} (${pd.charging ? '充电中' : '电池供电'})`,
+      `运行态：${pd.runtimeState || runtime.state} · 夜间策略：${pd.nightPolicy?.mode || 'release'} (${pd.nightPolicy?.start || '23:00'}–${pd.nightPolicy?.end || '07:00'})`
+    ];
+    powerDiagBox.textContent = powerLines.join('\n');
+    return Array.isArray(pd.lifecycleLogs) ? pd.lifecycleLogs.slice(-30) : [];
+  };
+
   const loadDiagLogs = () => {
+    const lifecycleLogs = renderPowerDiag();
     const webLogs = (typeof window !== 'undefined' && Array.isArray(window.__neoGalleryDiag))
       ? window.__neoGalleryDiag.slice(-12)
       : [];
     const renderMerged = (nativeLogs = []) => {
       const merged = [
+        ...(caps.isNativeShell ? [
+          '--- 休眠与电量时间线 ---',
+          ...(lifecycleLogs.length ? lifecycleLogs : ['(暂无休眠/电量切换事件)'])
+        ] : []),
         '--- Web 画报日志 ---',
         ...(webLogs.length ? webLogs : ['(暂无 Web 画报事件)']),
         '--- Native 代理日志 ---',
@@ -359,10 +436,18 @@ export function renderSettingsModal(container, ctx) {
   };
   loadDiagLogs();
 
-  const diagGroup = h('div', { className: 'settings-group' }, [
+  const diagGroupChildren = [
     h('div', { className: 'settings-group-title', textContent: '设备与引擎诊断 (真机核验用)' }),
-    diagBox,
-    h('div', { className: 'settings-group-title', textContent: '画报加载实时日志（无需电脑即可排错）' }),
+    diagBox
+  ];
+  if (powerDiagBox) {
+    diagGroupChildren.push(
+      h('div', { className: 'settings-group-title', textContent: '续航与休眠诊断' }),
+      powerDiagBox
+    );
+  }
+  diagGroupChildren.push(
+    h('div', { className: 'settings-group-title', textContent: '画报与休眠实时日志（无需电脑即可排错）' }),
     h('div', { className: 'city-grid' }, [
       h('button', {
         type: 'button',
@@ -383,7 +468,8 @@ export function renderSettingsModal(container, ctx) {
       })
     ]),
     galleryLogBox
-  ]);
+  );
+  const diagGroup = h('div', { className: 'settings-group' }, diagGroupChildren);
   body.appendChild(diagGroup);
 
   container.appendChild(header);

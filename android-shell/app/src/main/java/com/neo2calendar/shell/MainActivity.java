@@ -9,8 +9,10 @@ import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebChromeClient;
@@ -56,18 +58,30 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
     private volatile boolean isActivityDestroyed = false;
     private long lastBackPressElapsedMs = 0L;
 
+    private Boolean lastAppliedKeepOn = null;
+    private Float lastAppliedBrightness = null;
+    private volatile boolean keepScreenOnApplied = false;
+    private int lastLoggedBatteryLevel = -1;
+    private static boolean sWebViewTimersPaused = false;
+
     private final BroadcastReceiver timeTickReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (isActivityDestroyed || intent == null) return;
+            String action = intent.getAction();
+            if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
+                updateBatteryStateFromIntent(intent, "battery");
+                return;
+            }
             boolean stateChanged = lifecycleController.recalculateNow();
             applyWindowPolicy();
             if (stateChanged) {
+                lifecycleController.recordLifecycleEvent(
+                        "STATE " + lifecycleController.getCurrentState().name());
                 onDispatchRuntimeState(lifecycleController.getRuntimeStateJson());
             }
-            LifecycleStateController.RuntimeState st = lifecycleController.getCurrentState();
-            if (st == LifecycleStateController.RuntimeState.ACTIVE
-                    || st == LifecycleStateController.RuntimeState.NIGHT_DIM) {
+            if (lifecycleController.getCurrentState()
+                    == LifecycleStateController.RuntimeState.ACTIVE) {
                 dispatchTimeTick(System.currentTimeMillis());
             }
         }
@@ -96,6 +110,11 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
 
         webView = findViewById(R.id.calendar_webview);
         configureHardenedWebView(webView);
+        if (webView != null && sWebViewTimersPaused) {
+            webView.resumeTimers();
+            sWebViewTimersPaused = false;
+        }
+        lifecycleController.recordLifecycleEvent("onCreate");
 
         // Guard against accidental single-tap back exit in desk calendar mode
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -193,24 +212,44 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
     protected void onResume() {
         super.onResume();
         enterImmersiveMode();
+        Intent stickyBattery = null;
+        try {
+            stickyBattery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        } catch (Exception ignored) {
+            // fail-safe: keep previous battery state
+        }
+        updateBatteryStateFromIntent(stickyBattery, "resume");
         if (webView != null) {
+            if (sWebViewTimersPaused) {
+                webView.resumeTimers();
+                sWebViewTimersPaused = false;
+            }
             webView.onResume();
         }
         lifecycleController.setForeground(true);
         applyWindowPolicy();
         registerForegroundTimeReceiver();
+        lifecycleController.recordLifecycleEvent(
+                "onResume state=" + lifecycleController.getCurrentState().name()
+                        + " bat=" + lastLoggedBatteryLevel + "%");
         onDispatchRuntimeState(lifecycleController.getRuntimeStateJson());
-        dispatchTimeTick(System.currentTimeMillis());
+        if (lifecycleController.getCurrentState()
+                == LifecycleStateController.RuntimeState.ACTIVE) {
+            dispatchTimeTick(System.currentTimeMillis());
+        }
     }
 
     @Override
     protected void onPause() {
+        lifecycleController.recordLifecycleEvent("onPause bat=" + lastLoggedBatteryLevel + "%");
         unregisterForegroundTimeReceiver();
         lifecycleController.setForeground(false);
         applyWindowPolicy();
         onDispatchRuntimeState(lifecycleController.getRuntimeStateJson());
         if (webView != null) {
             webView.onPause();
+            webView.pauseTimers();
+            sWebViewTimersPaused = true;
         }
         super.onPause();
     }
@@ -237,6 +276,10 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
             nativeFeedProxy.shutdown();
         }
         if (webView != null) {
+            if (sWebViewTimersPaused) {
+                webView.resumeTimers();
+                sWebViewTimersPaused = false;
+            }
             webView.removeJavascriptInterface("NeoBridge");
             webView.stopLoading();
             webView.destroy();
@@ -251,6 +294,7 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
         filter.addAction(Intent.ACTION_TIME_TICK);
         filter.addAction(Intent.ACTION_TIME_CHANGED);
         filter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        filter.addAction(Intent.ACTION_BATTERY_CHANGED);
         ContextCompat.registerReceiver(this, timeTickReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
         timeReceiverRegistered = true;
     }
@@ -281,15 +325,62 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
         if (isActivityDestroyed) return;
         boolean keepOn = lifecycleController.shouldKeepScreenOn();
         float brightness = lifecycleController.getEffectiveWindowBrightness();
-        if (keepOn) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        } else {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (lastAppliedKeepOn == null || lastAppliedKeepOn.booleanValue() != keepOn) {
+            if (keepOn) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+            lastAppliedKeepOn = keepOn;
+            keepScreenOnApplied = keepOn;
+            lifecycleController.recordLifecycleEvent(
+                    "KEEP_ON " + keepOn + " state=" + lifecycleController.getCurrentState().name());
         }
-        WindowManager.LayoutParams lp = getWindow().getAttributes();
-        if (Math.abs(lp.screenBrightness - brightness) > 0.001f) {
+        if (lastAppliedBrightness == null || Math.abs(lastAppliedBrightness - brightness) > 0.001f) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.screenBrightness = brightness;
             getWindow().setAttributes(lp);
+            lastAppliedBrightness = brightness;
+        }
+    }
+
+    static boolean isBatteryIntentCharging(Intent status) {
+        if (status == null) {
+            return false;
+        }
+        int chargeState = status.getIntExtra(
+                BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
+        return chargeState == BatteryManager.BATTERY_STATUS_CHARGING
+                || chargeState == BatteryManager.BATTERY_STATUS_FULL;
+    }
+
+    static int extractBatteryLevelPct(Intent status) {
+        if (status == null) {
+            return -1;
+        }
+        int level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        if (level < 0 || scale <= 0) {
+            return -1;
+        }
+        return Math.round((level * 100f) / scale);
+    }
+
+    private void updateBatteryStateFromIntent(Intent status, String reason) {
+        boolean charging = isBatteryIntentCharging(status);
+        int levelPct = extractBatteryLevelPct(status);
+        boolean chargingChanged = lifecycleController.setCharging(charging);
+        if (chargingChanged) {
+            applyWindowPolicy();
+            lifecycleController.recordLifecycleEvent(
+                    "POWER chg=" + charging + " bat=" + levelPct + "%");
+        }
+        if (levelPct >= 0
+                && (lastLoggedBatteryLevel < 0
+                || Math.abs(levelPct - lastLoggedBatteryLevel) >= 1)) {
+            lastLoggedBatteryLevel = levelPct;
+            lifecycleController.recordLifecycleEvent(
+                    "BAT " + levelPct + "% chg=" + charging);
         }
     }
 
@@ -325,7 +416,26 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
 
     @Override
     public void onApplyOrientation(String mode) {
-        runOnUiThread(() -> applyOrientationInternal(mode));
+        runOnUiThread(() -> {
+            if (!isActivityDestroyed) {
+                applyOrientationInternal(mode);
+            }
+        });
+    }
+
+    @Override
+    public int getSystemScreenOffTimeoutMs() {
+        try {
+            return Settings.System.getInt(
+                    getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT, -1);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    @Override
+    public boolean isKeepScreenOnApplied() {
+        return keepScreenOnApplied;
     }
 
     @Override

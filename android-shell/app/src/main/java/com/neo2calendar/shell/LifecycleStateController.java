@@ -7,7 +7,12 @@ import android.view.WindowManager;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Authoritative Android runtime lifecycle & night policy state machine (Spec 7.1).
@@ -36,7 +41,7 @@ public class LifecycleStateController {
         }
 
         public static NightPolicy defaultPolicy() {
-            return new NightPolicy("dim", "23:00", "07:00", 0.08f);
+            return new NightPolicy("release", "23:00", "07:00", 0.08f);
         }
 
         public static NightPolicy fromJson(String raw) {
@@ -45,7 +50,7 @@ public class LifecycleStateController {
             }
             try {
                 JSONObject obj = new JSONObject(raw);
-                String mode = obj.optString("mode", "dim");
+                String mode = obj.optString("mode", "release");
                 String start = obj.optString("start", "23:00");
                 String end = obj.optString("end", "07:00");
                 double dim = obj.optDouble("dimLevel", 0.08);
@@ -71,17 +76,65 @@ public class LifecycleStateController {
 
     private static final String PREFS_NAME = "neo2_shell_prefs";
     private static final String KEY_NIGHT_POLICY = "night_policy_json";
+    private static final String KEY_KEEP_SCREEN_ON_MODE = "keep_screen_on_mode";
+    private static final int MAX_LIFECYCLE_LOGS = 30;
 
     private final SharedPreferences prefs;
     private NightPolicy nightPolicy;
+    private String keepScreenOnMode;
     private boolean isForeground = false;
+    private boolean isCharging = false;
     private float requestedBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
     private RuntimeState currentState = RuntimeState.BACKGROUND;
     private long updatedAtMs = System.currentTimeMillis();
+    private final List<String> lifecycleLogs = new ArrayList<>();
 
     public LifecycleStateController(Context context) {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         this.nightPolicy = NightPolicy.fromJson(prefs.getString(KEY_NIGHT_POLICY, null));
+        this.keepScreenOnMode = normalizeKeepScreenOnMode(prefs.getString(KEY_KEEP_SCREEN_ON_MODE, "daytime"));
+    }
+
+    public static String normalizeKeepScreenOnMode(String mode) {
+        if ("daytime".equals(mode) || "charging_only".equals(mode) || "never".equals(mode)) {
+            return mode;
+        }
+        return "daytime";
+    }
+
+    public synchronized boolean setKeepScreenOnMode(String mode) {
+        if (!"daytime".equals(mode) && !"charging_only".equals(mode) && !"never".equals(mode)) {
+            return false;
+        }
+        this.keepScreenOnMode = mode;
+        this.prefs.edit().putString(KEY_KEEP_SCREEN_ON_MODE, mode).apply();
+        return true;
+    }
+
+    public synchronized String getKeepScreenOnMode() {
+        return keepScreenOnMode;
+    }
+
+    public synchronized boolean setCharging(boolean charging) {
+        boolean changed = this.isCharging != charging;
+        this.isCharging = charging;
+        return changed;
+    }
+
+    public synchronized boolean isCharging() {
+        return isCharging;
+    }
+
+    public synchronized void recordLifecycleEvent(String message) {
+        String ts = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        lifecycleLogs.add(ts + " " + (message == null ? "" : message));
+        while (lifecycleLogs.size() > MAX_LIFECYCLE_LOGS) {
+            lifecycleLogs.remove(0);
+        }
+    }
+
+    public synchronized List<String> getLifecycleEventsSnapshot() {
+        return new ArrayList<>(lifecycleLogs);
     }
 
     public synchronized boolean setNightPolicyJson(String policyJson) {
@@ -167,7 +220,7 @@ public class LifecycleStateController {
     }
 
     public synchronized boolean shouldKeepScreenOn() {
-        return shouldKeepScreenOn(currentState);
+        return shouldKeepScreenOn(currentState, keepScreenOnMode, isCharging);
     }
 
     public synchronized float getEffectiveWindowBrightness() {
@@ -210,16 +263,27 @@ public class LifecycleStateController {
         return state == RuntimeState.ACTIVE || state == RuntimeState.NIGHT_DIM;
     }
 
+    public static boolean shouldKeepScreenOn(RuntimeState state, String keepScreenOnMode, boolean isCharging) {
+        if ("never".equals(keepScreenOnMode)) {
+            return false;
+        }
+        if ("charging_only".equals(keepScreenOnMode)) {
+            return isCharging && (state == RuntimeState.ACTIVE || state == RuntimeState.NIGHT_DIM);
+        }
+        // "daytime" or unknown fallback
+        return state == RuntimeState.ACTIVE || state == RuntimeState.NIGHT_DIM;
+    }
+
     public static float resolveWindowBrightness(float requestedUserBrightness, RuntimeState state, NightPolicy policy) {
         if (state == RuntimeState.BACKGROUND || state == RuntimeState.NIGHT_SLEEP_ALLOWED) {
             return WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         }
         if (state == RuntimeState.NIGHT_DIM) {
-            float cap = policy != null ? policy.dimLevel : 0.08f;
-            if (requestedUserBrightness >= 0.0f) {
-                return Math.min(requestedUserBrightness, cap);
+            if (requestedUserBrightness < 0.0f) {
+                return WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
             }
-            return cap;
+            float cap = policy != null ? policy.dimLevel : 0.08f;
+            return Math.min(requestedUserBrightness, cap);
         }
         return requestedUserBrightness;
     }
@@ -238,7 +302,7 @@ public class LifecycleStateController {
         if ("off".equals(mode) || "dim".equals(mode) || "release".equals(mode)) {
             return mode;
         }
-        return "dim";
+        return "release";
     }
 
     private static String normalizeTime(String hhmm, String fallback) {

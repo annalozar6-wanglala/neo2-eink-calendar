@@ -20,7 +20,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Single authorized backend HTTP proxy for Android Native Shell (Spec 4.2 & 4.3).
@@ -51,7 +53,19 @@ public class BackendProxyClient {
     );
 
     private final SecureCredentialStore credentialStore;
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private final ExecutorService executor = createIdleExpiringPool(2);
+
+    private static ThreadPoolExecutor createIdleExpiringPool(int concurrency) {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                concurrency,
+                concurrency,
+                30L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>()
+        );
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
 
     public BackendProxyClient(SecureCredentialStore credentialStore) {
         this.credentialStore = credentialStore;

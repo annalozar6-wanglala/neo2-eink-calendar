@@ -16,7 +16,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   redrawWhiteMs: 250,
   focusPresetMinutes: 25,
   nightPolicy: {
-    mode: 'dim', // 'off' | 'dim' | 'release'
+    mode: 'release', // 'off' | 'dim' | 'release'
     start: '23:00',
     end: '07:00',
     dimLevel: 0.08
