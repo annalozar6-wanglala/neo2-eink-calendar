@@ -79,4 +79,38 @@ describe('holiday.js', () => {
     expect(engine.getYearStatus(2026).dataVersion).toBe('2026.1');
     expect(engine.getDateInfo('2026-01-01').badge).toBe('休');
   });
+
+  it('bundles official 2027 State Council schedule and supports cross-year countdown', () => {
+    const engine = new HolidayEngine();
+    expect(engine.getYearStatus(2027)).toMatchObject({
+      year: 2027,
+      status: 'published',
+      dataVersion: '2027.1'
+    });
+
+    // Cross-year countdown from late Dec 2026 to 2027 New Year
+    expect(engine.getNextStatutoryHoliday('2026-12-28')).toEqual({
+      name: '元旦',
+      date: '2027-01-01',
+      daysAway: 4
+    });
+
+    // 9-day Spring Festival (Feb 5 Eve .. Feb 13) + Jan 31 & Feb 14 makeup workdays
+    expect(engine.getDateInfo('2027-01-31')).toMatchObject({ badge: '班', isMakeupWorkday: true, isRestDay: false });
+    expect(engine.getDateInfo('2027-02-05')).toMatchObject({ badge: '休', name: '春节', isStatutoryRest: true });
+    expect(engine.getDateInfo('2027-02-13')).toMatchObject({ badge: '休', name: '春节', isStatutoryRest: true });
+    expect(engine.getDateInfo('2027-02-14')).toMatchObject({ badge: '班', isMakeupWorkday: true, isRestDay: false });
+
+    // Non-adjusted 1-day Dragon Boat (Jun 9) & Mid-Autumn (Sep 15)
+    expect(engine.getDateInfo('2027-06-09')).toMatchObject({ badge: '休', name: '端午节', isStatutoryRest: true });
+    expect(engine.getDateInfo('2027-06-10')).toMatchObject({ badge: null, isStatutoryRest: false, isRestDay: false });
+    expect(engine.getDateInfo('2027-09-15')).toMatchObject({ badge: '休', name: '中秋节', isStatutoryRest: true });
+
+    // Labor Day & National Day makeup workdays
+    expect(engine.getDateInfo('2027-05-05')).toMatchObject({ badge: '休', name: '劳动节', isStatutoryRest: true });
+    expect(engine.getDateInfo('2027-05-08')).toMatchObject({ badge: '班', isMakeupWorkday: true, isRestDay: false });
+    expect(engine.getDateInfo('2027-09-26')).toMatchObject({ badge: '班', isMakeupWorkday: true, isRestDay: false });
+    expect(engine.getDateInfo('2027-10-07')).toMatchObject({ badge: '休', name: '国庆节', isStatutoryRest: true });
+    expect(engine.getDateInfo('2027-10-09')).toMatchObject({ badge: '班', isMakeupWorkday: true, isRestDay: false });
+  });
 });

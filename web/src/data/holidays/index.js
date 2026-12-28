@@ -1,5 +1,6 @@
 import cn2025 from './CN-2025.json';
 import cn2026 from './CN-2026.json';
+import cn2027 from './CN-2027.json';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -59,4 +60,4 @@ export function validateHolidayDataset(data) {
  * Statically bundled official China State Council holiday datasets.
  * Zero runtime fetch required — fully offline & single-file safe.
  */
-export const BUILTIN_HOLIDAY_DATASETS = [cn2025, cn2026];
+export const BUILTIN_HOLIDAY_DATASETS = [cn2025, cn2026, cn2027];
