@@ -435,6 +435,13 @@ export function renderSettingsModal(container, ctx) {
     }
   };
   loadDiagLogs();
+  if (powerDiagBox) {
+    setTimeout(() => {
+      if (powerDiagBox.isConnected) {
+        renderPowerDiag();
+      }
+    }, 150);
+  }
 
   const diagGroupChildren = [
     h('div', { className: 'settings-group-title', textContent: '设备与引擎诊断 (真机核验用)' }),

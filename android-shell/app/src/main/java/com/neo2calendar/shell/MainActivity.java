@@ -11,9 +11,12 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -61,8 +64,11 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
     private Boolean lastAppliedKeepOn = null;
     private Float lastAppliedBrightness = null;
     private volatile boolean keepScreenOnApplied = false;
+    private boolean needsFocusKeepOnReassert = false;
     private int lastLoggedBatteryLevel = -1;
     private static boolean sWebViewTimersPaused = false;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable focusKeepOnReassertRunnable = this::reassertKeepScreenOnIfNeeded;
 
     private final BroadcastReceiver timeTickReceiver = new BroadcastReceiver() {
         @Override
@@ -227,7 +233,12 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
             webView.onResume();
         }
         lifecycleController.setForeground(true);
+        needsFocusKeepOnReassert = true;
         applyWindowPolicy();
+        mainHandler.removeCallbacks(focusKeepOnReassertRunnable);
+        if (lifecycleController.shouldKeepScreenOn()) {
+            mainHandler.postDelayed(focusKeepOnReassertRunnable, 350L);
+        }
         registerForegroundTimeReceiver();
         lifecycleController.recordLifecycleEvent(
                 "onResume state=" + lifecycleController.getCurrentState().name()
@@ -241,6 +252,8 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
 
     @Override
     protected void onPause() {
+        mainHandler.removeCallbacks(focusKeepOnReassertRunnable);
+        needsFocusKeepOnReassert = true;
         lifecycleController.recordLifecycleEvent("onPause bat=" + lastLoggedBatteryLevel + "%");
         unregisterForegroundTimeReceiver();
         lifecycleController.setForeground(false);
@@ -259,12 +272,23 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             enterImmersiveMode();
+            if (needsFocusKeepOnReassert && lifecycleController != null) {
+                mainHandler.removeCallbacks(focusKeepOnReassertRunnable);
+                if (lifecycleController.shouldKeepScreenOn()) {
+                    mainHandler.postDelayed(focusKeepOnReassertRunnable, 200L);
+                } else {
+                    needsFocusKeepOnReassert = false;
+                }
+            }
+        } else {
+            needsFocusKeepOnReassert = true;
         }
     }
 
     @Override
     protected void onDestroy() {
         isActivityDestroyed = true;
+        mainHandler.removeCallbacks(focusKeepOnReassertRunnable);
         unregisterForegroundTimeReceiver();
         if (neoBridge != null) {
             neoBridge.shutdown();
@@ -325,23 +349,84 @@ public class MainActivity extends AppCompatActivity implements NeoBridge.HostCal
         if (isActivityDestroyed) return;
         boolean keepOn = lifecycleController.shouldKeepScreenOn();
         float brightness = lifecycleController.getEffectiveWindowBrightness();
-        if (lastAppliedKeepOn == null || lastAppliedKeepOn.booleanValue() != keepOn) {
-            if (keepOn) {
-                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            } else {
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Window win = getWindow();
+        View decor = win != null ? win.getDecorView() : null;
+        boolean actualWinFlag = win != null
+                && (win.getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0;
+        boolean actualViewSynced = (webView == null || webView.getKeepScreenOn() == keepOn)
+                && (decor == null || decor.getKeepScreenOn() == keepOn);
+
+        if (lastAppliedKeepOn == null
+                || lastAppliedKeepOn.booleanValue() != keepOn
+                || actualWinFlag != keepOn
+                || !actualViewSynced) {
+            if (!keepOn) {
+                mainHandler.removeCallbacks(focusKeepOnReassertRunnable);
             }
+            if (win != null) {
+                if (keepOn) {
+                    win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            }
+            if (decor != null) {
+                decor.setKeepScreenOn(keepOn);
+            }
+            if (webView != null) {
+                webView.setKeepScreenOn(keepOn);
+            }
+            boolean stateChanged = lastAppliedKeepOn == null || lastAppliedKeepOn.booleanValue() != keepOn;
             lastAppliedKeepOn = keepOn;
             keepScreenOnApplied = keepOn;
-            lifecycleController.recordLifecycleEvent(
-                    "KEEP_ON " + keepOn + " state=" + lifecycleController.getCurrentState().name());
+            if (stateChanged) {
+                lifecycleController.recordLifecycleEvent(
+                        "KEEP_ON " + keepOn + " state=" + lifecycleController.getCurrentState().name());
+            }
         }
         if (lastAppliedBrightness == null || Math.abs(lastAppliedBrightness - brightness) > 0.001f) {
-            WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.screenBrightness = brightness;
-            getWindow().setAttributes(lp);
+            if (win != null) {
+                WindowManager.LayoutParams lp = win.getAttributes();
+                lp.screenBrightness = brightness;
+                win.setAttributes(lp);
+            }
             lastAppliedBrightness = brightness;
         }
+    }
+
+    /**
+     * Re-asserts FLAG_KEEP_SCREEN_ON and View.setKeepScreenOn after waking from sleep or
+     * regaining window focus so Android 10 / iReader OS WindowManagerService unconditionally
+     * refreshes its screen-on hold once any standby/keyguard transition settles.
+     */
+    private void reassertKeepScreenOnIfNeeded() {
+        if (isActivityDestroyed || lifecycleController == null) return;
+        if (hasWindowFocus()) {
+            needsFocusKeepOnReassert = false;
+        }
+        lifecycleController.recalculateNow();
+        if (!lifecycleController.shouldKeepScreenOn()) {
+            applyWindowPolicy();
+            return;
+        }
+        Window win = getWindow();
+        View decor = win != null ? win.getDecorView() : null;
+        if (decor != null) decor.setKeepScreenOn(false);
+        if (webView != null) webView.setKeepScreenOn(false);
+        if (win != null) {
+            win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            win.setAttributes(win.getAttributes());
+        }
+        if (decor != null) decor.setKeepScreenOn(true);
+        if (webView != null) webView.setKeepScreenOn(true);
+        lastAppliedKeepOn = true;
+        keepScreenOnApplied = true;
+        boolean winFlag = win != null
+                && (win.getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0;
+        boolean viewKeep = webView != null && webView.getKeepScreenOn();
+        lifecycleController.recordLifecycleEvent(
+                "KEEP_ON_SYNC win=" + winFlag + " view=" + viewKeep + " focus=" + hasWindowFocus());
     }
 
     static boolean isBatteryIntentCharging(Intent status) {
